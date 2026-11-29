@@ -61,11 +61,22 @@ WindowPreview::WindowPreview(HINSTANCE instance) : surface_(instance, L"Atrium W
     surface_.SetRadius(kRadius);
 }
 
-WindowPreview::~WindowPreview() { DropThumbs(); }
-
-void WindowPreview::DropThumbs()
+WindowPreview::~WindowPreview()
 {
-    for (Card& c : cards_)
+    DropThumbs(cards_);
+    ClearFading();
+}
+
+void WindowPreview::ClearFading()
+{
+    for (auto& group : fading_)
+        DropThumbs(group.cards);
+    fading_.clear();
+}
+
+void WindowPreview::DropThumbs(std::vector<Card>& cards)
+{
+    for (Card& c : cards)
         if (c.thumb) {
             DwmUnregisterThumbnail(c.thumb);
             c.thumb = nullptr;
@@ -91,7 +102,7 @@ void WindowPreview::SetWindows(const std::vector<HWND>& windows)
         c.title = TitleOf(h);
         next.push_back(std::move(c));
     }
-    DropThumbs();
+    DropThumbs(cards_);
     cards_ = std::move(next);
     auto indexOf = [&](HWND window) {
         auto item = std::ranges::find_if(cards_, [&](const Card& c) { return c.window == window; });
@@ -150,6 +161,23 @@ void WindowPreview::Show(const std::wstring& key, const std::vector<HWND>& windo
     KillTimer(surface_.Hwnd(), kLeaveTimer);
     const bool visible = surface_.Visible();
     const bool same = visible && key == key_;
+    if (visible && !same) {
+        std::erase_if(fading_, [](auto& group) {
+            if (group.opacity >= 0.5f / 255)
+                return false;
+            DropThumbs(group.cards);
+            return true;
+        });
+        blendFrames_ = 0;
+        for (auto& group : fading_)
+            group.from = group.opacity;
+        fading_.push_back({std::move(cards_), std::move(icon_), key_, size_, thumbAlpha_, thumbAlpha_});
+        cards_.clear();
+        KillTimer(surface_.Hwnd(), kPeekTimer);
+    } else if (!visible) {
+        ClearFading();
+        moveStart_ = 0;
+    }
     key_ = key;
     anchor_ = anchor;
     edge_ = EdgeOf(bar);
@@ -159,10 +187,12 @@ void WindowPreview::Show(const std::wstring& key, const std::vector<HWND>& windo
         return;
     if (!same) {
         hover_ = pressed_ = -1;
-        // Reusing the open surface does not send onReady again. Keep its fade
-        // progress when switching apps instead of leaving the new picture invisible.
-        if (!visible)
-            thumbAlpha_ = 0;
+        thumbAlpha_ = 0;
+        KillTimer(surface_.Hwnd(), kFadeTimer);
+        if (visible) {
+            fadeStart_ = ClockMs();
+            SetTimer(surface_.Hwnd(), kFadeTimer, 15, nullptr);
+        }
     }
     Place();
     if (!same)
@@ -247,10 +277,17 @@ void WindowPreview::Place()
     case BarEdge::Bottom: y = std::max<LONG>(work.top, anchor_.y - gap - h); break;
     }
     RECT r{x, y, x + w, y + h};
-    if (surface_.Visible())
-        surface_.Move(r);
-    else
+    if (!surface_.Visible()) {
+        moveTo_ = r;
         surface_.Show(r, false, POINT{anchor_.x, anchor_.y});
+    } else if (!EqualRect(&moveTo_, &r)) {
+        moveFrom_ = surface_.Rect();
+        moveTo_ = r;
+        moveStart_ = ClockMs();
+        surface_.ReserveResize(D2D1::SizeF(float(std::max(w, moveFrom_.right - moveFrom_.left)) / s,
+                                            float(std::max(h, moveFrom_.bottom - moveFrom_.top)) / s));
+        SetTimer(surface_.Hwnd(), kFadeTimer, 15, nullptr);
+    }
     surface_.Invalidate();
 }
 
@@ -272,41 +309,65 @@ void WindowPreview::Leave()
 void WindowPreview::Close()
 {
     KillTimer(surface_.Hwnd(), kLeaveTimer);
-    KillTimer(surface_.Hwnd(), kFadeTimer);
     KillTimer(surface_.Hwnd(), kPeekTimer);
     peek_.Hide();
-    DropThumbs();
-    cards_.clear();
     key_.clear();
     hover_ = pressed_ = -1;
     overClose_ = false;
     inside_ = false;
-    if (surface_.Visible())
+    if (surface_.Visible()) {
+        closeFrom_ = thumbAlpha_;
+        moveStart_ = 0;
+        for (auto& group : fading_)
+            group.from = group.opacity;
+        fadeStart_ = ClockMs();
         surface_.Hide();
+        SetTimer(surface_.Hwnd(), kFadeTimer, 15, nullptr);
+    }
 }
 
-void WindowPreview::UpdateThumbs()
+bool WindowPreview::UpdateThumbs()
+{
+    bool outgoing = false;
+    for (const auto& group : fading_)
+        outgoing |= UpdateThumbs(group.cards, group.size, group.opacity);
+    return UpdateThumbs(cards_, size_, thumbAlpha_) && outgoing;
+}
+
+D2D1_RECT_F WindowPreview::FitRect(D2D1_RECT_F rect, D2D1_SIZE_F size) const
+{
+    const RECT frame = surface_.Rect();
+    const float sx = float(frame.right - frame.left) / (surface_.Scale() * size.width);
+    const float sy = float(frame.bottom - frame.top) / (surface_.Scale() * size.height);
+    return D2D1::RectF(rect.left * sx, rect.top * sy, rect.right * sx, rect.bottom * sy);
+}
+
+bool WindowPreview::UpdateThumbs(const std::vector<Card>& cards, D2D1_SIZE_F size, float opacity)
 {
     const float s = surface_.Scale();
-    for (Card& c : cards_) {
+    bool blended = false;
+    for (const Card& c : cards) {
         if (!c.thumb)
             continue;
         // Fitted into the picture's place, centred, in the window's client px.
         float sw = float(std::max<LONG>(1, c.sourceRect.right - c.sourceRect.left)), sh = float(std::max<LONG>(1, c.sourceRect.bottom - c.sourceRect.top));
-        float bw = c.image.right - c.image.left, bh = c.image.bottom - c.image.top;
+        const auto image = FitRect(c.image, size);
+        float bw = image.right - image.left, bh = image.bottom - image.top;
         float k = std::min(bw / sw, bh / sh), dw = sw * k, dh = sh * k;
-        float l = c.image.left + (bw - dw) / 2, t = c.image.top + (bh - dh) / 2;
+        float l = image.left + (bw - dw) / 2, t = image.top + (bh - dh) / 2;
         POINT tl = surface_.ContentToScreen(POINT{LONG(std::lround(l * s)), LONG(std::lround(t * s))});
         ScreenToClient(surface_.Hwnd(), &tl);
         DWM_THUMBNAIL_PROPERTIES p{};
         p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY;
         p.rcDestination = RECT{tl.x, tl.y, tl.x + LONG(std::lround(dw * s)), tl.y + LONG(std::lround(dh * s))};
         p.rcSource = c.sourceRect;
-        p.fVisible = thumbAlpha_ > 0.01f; // DWM can also show the last frame of a minimized window
-        p.opacity = BYTE(std::lround(255 * thumbAlpha_));
+        p.fVisible = opacity > 0.001f;
+        p.opacity = BYTE(std::lround(255 * opacity));
         p.fSourceClientAreaOnly = FALSE;
-        DwmUpdateThumbnailProperties(c.thumb, &p);
+        const HRESULT hr = DwmUpdateThumbnailProperties(c.thumb, &p);
+        blended |= SUCCEEDED(hr) && p.opacity > 0 && p.opacity < 255;
     }
+    return blended;
 }
 
 void WindowPreview::Paint(Canvas& c)
@@ -316,47 +377,61 @@ void WindowPreview::Paint(Canvas& c)
     const float w = float(rr.right - rr.left) / c.scale, h = float(rr.bottom - rr.top) / c.scale;
     if (c.panel)
         c.Fill(D2D1::RectF(0, 0, w, h), kRadius, t.panel);
-    for (size_t i = 0; i < cards_.size(); ++i) {
-        Card& card = cards_[i];
-        float hv = card.hover.Step(int(i) == hover_, c.now);
-        if (card.hover.moving)
+    for (auto& group : fading_)
+        PaintCards(c, group.cards, group.icon, group.key, group.size, group.opacity, false);
+    PaintCards(c, cards_, icon_, key_, size_, thumbAlpha_, true);
+    UpdateThumbs();
+}
+
+void WindowPreview::PaintCards(Canvas& c, std::vector<Card>& cards, const IconImage& icon, const std::wstring& key,
+                               D2D1_SIZE_F size, float opacity, bool active)
+{
+    if (opacity <= 0)
+        return;
+    const Theme& t = c.theme;
+    c.BeginGroup(opacity, 1, 0, 0);
+    for (size_t i = 0; i < cards.size(); ++i) {
+        Card& card = cards[i];
+        const auto rect = FitRect(card.rect, size), close = FitRect(card.close, size), image = FitRect(card.image, size);
+        const bool over = active && int(i) == hover_;
+        float hv = active ? card.hover.Step(over, c.now) : card.hover.value;
+        if (active && card.hover.moving)
             c.Continue();
         if (hv > 0.001f)
-            c.Fill(card.rect, kCardR, Alpha(t.hover, hv));
-        if (int(i) == pressed_)
-            c.Fill(card.rect, kCardR, t.press);
+            c.Fill(rect, kCardR, Alpha(t.hover, hv));
+        if (active && int(i) == pressed_)
+            c.Fill(rect, kCardR, t.press);
         // The title row: the app's icon, the window's title, the close button with the pointer on the card.
-        float ty = card.rect.top + kCardPad, cy = ty + kTitleH / 2 - 2;
-        float textLeft = card.rect.left + kCardPad + 2;
-        if (!icon_.Empty()) {
-            c.Image(L"preview|" + key_, icon_, D2D1::RectF(textLeft, cy - 8, textLeft + 16, cy + 8));
+        float ty = rect.top + kCardPad, cy = ty + kTitleH / 2 - 2;
+        float textLeft = rect.left + kCardPad + 2;
+        if (!icon.Empty()) {
+            c.Image(L"preview|" + key, icon, D2D1::RectF(textLeft, cy - 8, textLeft + 16, cy + 8));
             textLeft += 22;
         }
-        float textRight = card.rect.right - kCardPad - (hv > 0.01f ? 28 : 2);
+        float textRight = rect.right - kCardPad - (hv > 0.01f ? 28 : 2);
         c.Text(card.title.empty() ? Tr(L"Windows") : card.title, D2D1::RectF(textLeft, ty - 2, textRight, ty + kTitleH - 2), 12.5f, t.text,
                DWRITE_FONT_WEIGHT_MEDIUM);
         if (hv > 0.01f) {
-            D2D1_COLOR_F plate = int(i) == hover_ && overClose_ ? D2D1::ColorF(0.91f, 0.27f, 0.23f, 0.95f * hv) : Alpha(t.hover, hv);
-            c.Fill(card.close, 12, plate);
-            c.Glyph(L"", card.close, 10, int(i) == hover_ && overClose_ ? D2D1::ColorF(1, 1, 1, hv) : Alpha(t.text, hv));
+            D2D1_COLOR_F plate = over && overClose_ ? D2D1::ColorF(0.91f, 0.27f, 0.23f, 0.95f * hv) : Alpha(t.hover, hv);
+            c.Fill(close, 12, plate);
+            c.Glyph(L"", close, 10, over && overClose_ ? D2D1::ColorF(1, 1, 1, hv) : Alpha(t.text, hv));
         }
         // Use the app's icon only when DWM could not provide a thumbnail.
         if (!card.thumb) {
-            c.Fill(card.image, kCardR - 4, t.card);
-            float ic = std::min(48.f, (card.image.bottom - card.image.top) * 0.5f), mx = (card.image.left + card.image.right) / 2,
-                  my = (card.image.top + card.image.bottom) / 2;
-            if (!icon_.Empty())
-                c.Image(L"preview|" + key_, icon_, D2D1::RectF(mx - ic / 2, my - ic / 2, mx + ic / 2, my + ic / 2), 0.9f);
+            c.Fill(image, kCardR - 4, t.card);
+            float ic = std::min(48.f, (image.bottom - image.top) * 0.5f), mx = (image.left + image.right) / 2, my = (image.top + image.bottom) / 2;
+            if (!icon.Empty())
+                c.Image(L"preview|" + key, icon, D2D1::RectF(mx - ic / 2, my - ic / 2, mx + ic / 2, my + ic / 2), 0.9f);
         }
     }
-    UpdateThumbs();
+    c.EndGroup();
 }
 
 int WindowPreview::CardAt(POINT pt) const
 {
     float s = surface_.Scale(), x = float(pt.x) / s, y = float(pt.y) / s;
     for (size_t i = 0; i < cards_.size(); ++i) {
-        const D2D1_RECT_F& r = cards_[i].rect;
+        const auto r = FitRect(cards_[i].rect, size_);
         if (x >= r.left && x < r.right && y >= r.top && y < r.bottom)
             return int(i);
     }
@@ -368,7 +443,7 @@ bool WindowPreview::InClose(int index, POINT pt) const
     if (index < 0)
         return false;
     const float s = surface_.Scale(), x = float(pt.x) / s, y = float(pt.y) / s;
-    const D2D1_RECT_F& r = cards_[size_t(index)].close;
+    const auto r = FitRect(cards_[size_t(index)].close, size_);
     return x >= r.left - 2 && x < r.right + 2 && y >= r.top - 2 && y < r.bottom + 2;
 }
 
@@ -381,11 +456,38 @@ bool WindowPreview::OnTimer(WPARAM timerId)
         return true;
     }
     if (timerId == kFadeTimer) {
-        thumbAlpha_ = float(std::clamp((ClockMs() - fadeStart_) / kFadeMs, 0.0, 1.0));
-        thumbAlpha_ = 1 - (1 - thumbAlpha_) * (1 - thumbAlpha_) * (1 - thumbAlpha_); // ease out
-        UpdateThumbs();
-        if (thumbAlpha_ >= 0.999f)
-            KillTimer(surface_.Hwnd(), kFadeTimer);
+        const bool opening = surface_.Visible();
+        const double now = ClockMs();
+        const float progress = motion::EaseOut(float((now - fadeStart_) / (opening ? kFadeMs : 120)));
+        thumbAlpha_ = opening ? progress : closeFrom_ * (1 - progress);
+        for (auto& group : fading_)
+            group.opacity = group.from * (1 - progress);
+        if (moveStart_) {
+            const float t = motion::EaseOut(float((now - moveStart_) / kFadeMs));
+            auto edge = [t](LONG a, LONG b) { return a + LONG(std::lround(float(b - a) * t)); };
+            surface_.Move({edge(moveFrom_.left, moveTo_.left), edge(moveFrom_.top, moveTo_.top),
+                           edge(moveFrom_.right, moveTo_.right), edge(moveFrom_.bottom, moveTo_.bottom)});
+            if (t >= 1) {
+                moveStart_ = 0;
+                surface_.ReserveResize({});
+            }
+        }
+        if (opening)
+            surface_.Invalidate();
+        if (UpdateThumbs() && opening)
+            ++blendFrames_;
+        if (progress >= 1) {
+            if (!fading_.empty() && opening)
+                Log(L"preview: app transition, %u frames with overlapping DWM thumbnails", blendFrames_);
+            ClearFading();
+            if (!moveStart_)
+                KillTimer(surface_.Hwnd(), kFadeTimer);
+            if (!opening) {
+                surface_.ReserveResize({});
+                DropThumbs(cards_);
+                cards_.clear();
+            }
+        }
         return true;
     }
     if (timerId == kPeekTimer) {

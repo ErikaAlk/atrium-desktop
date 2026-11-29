@@ -133,7 +133,7 @@ private:
     // A tile in `r`: its icon (a folder: its first apps, small) and name. target: a carried app would go into it.
     void PaintTileFace(Canvas& c, const Theme& t, const Tile& tile, D2D1_RECT_F r, const std::wstring& id, bool selected, bool target);
     void DrawIcon(Canvas& c, const std::wstring& id, int px, D2D1_RECT_F r, float radius, const std::wstring& name = L"");
-    void PaintHoverTip(Canvas& c, const Theme& t);
+    void PaintHoverTip(Canvas& c, const Theme& t, std::vector<ShapeDip>& shapes);
     void PaintRows(Canvas& c, const Theme& t, const std::vector<Row>& rows, float shown);
     void PaintIndex(Canvas& c, const Theme& t); // the A-Z list's letters, and the one being picked
     void PaintFolder(Canvas& c, const Theme& t, D2D1_RECT_F card, float shown);
@@ -298,8 +298,12 @@ private:
     bool naming_ = false;
     std::wstring nameDraft_, namingKey_, namingHit_;
     D2D1_RECT_F namingRect_{};
-    std::wstring tipText_;
-    D2D1_RECT_F tipRect_{};
+    struct NameTip {
+        std::wstring text;
+        D2D1_RECT_F rect;
+        float opacity;
+    };
+    std::vector<NameTip> nameTips_;
     // Dragging and resizing.
     Drag drag_;
     POINT pressPt_{};

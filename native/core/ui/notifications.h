@@ -8,6 +8,7 @@
 #pragma once
 
 #include "bar_edge.h"
+#include "motion.h"
 #include "notice.h"
 #include "ui/surface.h"
 
@@ -71,7 +72,7 @@ private:
         float scroll = 0, scrollTarget = 0, contentH = 0, viewH = 0; // the wheel sets the target; the list glides there
         float contentTop = 0; // top-right centre: cards start below the control capsule
         std::map<uint64_t, CardAnim> cards;
-        std::map<std::wstring, float> glow; // eased hover per element
+        std::map<std::wstring, motion::Follow> glow;
         double lastPaint = 0;
         std::wstring rippleId;
         float rippleX = 0, rippleY = 0;
@@ -94,7 +95,7 @@ private:
 
     void Paint(Mode mode, Canvas& c);
     void PaintCard(Canvas& c, const Notice& n, D2D1_RECT_F r, int index, View& v, bool full, float alpha, bool hideBody);
-    float Ease(View& v, Canvas& c, const std::wstring& id, bool on, float dt);
+    float Ease(View& v, Canvas& c, const std::wstring& id, bool on);
     void PushStack(View& v, size_t n, int wheelDelta); // the wheel over a stack
     bool StepStack(View& v, size_t n, float dtMs);     // true while the stack moves
     // A card at `index` of what `mode` shows was added (+1) or goes (-1):

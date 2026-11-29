@@ -1,4 +1,5 @@
 #include "near_hover.h"
+#include "motion.h"
 #include "render/bar_painter.h"
 #include "render/hover_wave.h"
 
@@ -135,12 +136,40 @@ void CheckDragging()
     Settle(wave, scene);
     Require(wave.Height(20) == 0 && wave.Scale(120, 40) == 1, "dragging does not become ordinary hover in the shared wave consumer");
 }
+
+void CheckRetarget()
+{
+    BarScene scene = Scene();
+    HoverWave wave;
+    Settle(wave, scene);
+    const float start = wave.Centre();
+    scene.pointerX += 100;
+    Require(wave.Update(scene, 16) && wave.Centre() > start && wave.Centre() < scene.pointerX, "wave follows the next icon across multiple frames");
+    const float intermediate = wave.Centre();
+    scene.pointerX = start;
+    Require(wave.Update(scene, 16) && wave.Centre() < intermediate && wave.Centre() > start, "reversal continues from the displayed position");
+    Settle(wave, scene);
+    Require(wave.Centre() == start && !wave.Update(scene, 16), "wave settles and stops requesting frames");
+}
+
+void CheckIdleHover()
+{
+    motion::Follow hover;
+    hover.Step(false, 100);
+    Require(hover.Step(true, 5000) == 0 && hover.moving, "idle time must not advance a new hover");
+    const float entered = hover.Step(true, 5050);
+    Require(std::fabs(entered - (1 - std::exp(-1.f))) < 0.001f, "entry uses the design hover rate");
+    Require(hover.Step(false, 5055) == entered, "leave starts from the displayed opacity");
+    const float leaving = hover.Step(false, 5105);
+    Require(std::fabs(leaving - entered * std::exp(-0.55f)) < 0.001f, "leave uses the design exit rate");
+    Require(hover.Step(true, 5110) == leaving && hover.Step(true, 5160) > leaving, "re-entry reverses a partially faded hover");
+}
 } // namespace
 
 int main()
 {
     bool passed = true;
-    for (auto check : {CheckSmallLeave, CheckMoveBeforeTick, CheckIndependentChannels, CheckOrdinaryHover, CheckEarlyOnly, CheckDragging}) {
+    for (auto check : {CheckSmallLeave, CheckMoveBeforeTick, CheckIndependentChannels, CheckOrdinaryHover, CheckEarlyOnly, CheckDragging, CheckRetarget, CheckIdleHover}) {
         try {
             check();
         } catch (const std::exception& error) {

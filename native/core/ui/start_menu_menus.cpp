@@ -369,20 +369,26 @@ void StartMenu::FinishNaming(bool keep)
     surface_.Invalidate();
 }
 
-void StartMenu::PaintHoverTip(Canvas& c, const Theme& t)
+void StartMenu::PaintHoverTip(Canvas& c, const Theme& t, std::vector<ShapeDip>& shapes)
 {
-    if (tipText_.empty() || drag_.on || menuOpen_)
+    if (nameTips_.empty())
         return;
     const D2D1_RECT_F b = MainRect();
     const float sz = std::max(11.5f, LabelSize());
     const float capH = (c.Caret(L"A", b, sz, DWRITE_FONT_WEIGHT_NORMAL, 0).bottom - b.top) + 8.f;
-    const float capW = std::min(std::max(40.f, (b.right - b.left) - 16.f), c.TextWidth(tipText_, sz) + 20.f);
-    const float left = std::clamp((tipRect_.left + tipRect_.right - capW) / 2.f, b.left + 8.f, b.right - 8.f - capW);
-    const float top = std::clamp(tipRect_.top - 2.f, b.top + 8.f, b.bottom - 8.f - capH);
-    const D2D1_RECT_F cap = D2D1::RectF(left, top, left + capW, top + capH);
-    c.Fill(cap, capH / 2.f, t.card);
-    c.Stroke(cap, capH / 2.f, t.border, 1.f);
-    c.Text(tipText_, D2D1::RectF(cap.left + 10.f, cap.top, cap.right - 10.f, cap.bottom), sz, t.text, DWRITE_FONT_WEIGHT_NORMAL, 1);
+    for (const auto& tip : nameTips_) {
+        const float capW = std::min(b.right - b.left - 16.f, c.TextWidth(tip.text, sz) + 20.f);
+        const float left = std::clamp((tip.rect.left + tip.rect.right - capW) / 2.f, b.left + 8.f, b.right - 8.f - capW);
+        const float top = std::clamp(tip.rect.top - 2.f, b.top + 8.f, b.bottom - 8.f - capH);
+        const D2D1_RECT_F cap = D2D1::RectF(left, top, left + capW, top + capH);
+        ShapeDip shape{cap, capH / 2.f};
+        shape.fade = 1 - tip.opacity;
+        shapes.push_back(shape);
+        c.MaskRounded(cap, capH / 2.f, D2D1_COMPOSITE_MODE_DESTINATION_OUT, tip.opacity);
+        c.Fill(cap, capH / 2.f, Alpha(c.panel ? t.panel : t.card, tip.opacity));
+        c.Stroke(cap, capH / 2.f, Alpha(t.border, tip.opacity), 1.f);
+        c.Text(tip.text, D2D1::RectF(cap.left + 10.f, cap.top, cap.right - 10.f, cap.bottom), sz, Alpha(t.text, tip.opacity), DWRITE_FONT_WEIGHT_NORMAL, 1);
+    }
 }
 
 bool StartMenu::DismissPowerCard()

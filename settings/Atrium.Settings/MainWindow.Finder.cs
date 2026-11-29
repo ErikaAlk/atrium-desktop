@@ -1,0 +1,155 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.Geometry;
+using Windows.Graphics.DirectX;
+
+namespace Atrium.Settings;
+
+public sealed partial class MainWindow
+{
+    private static string FinderPath => System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "..", "Finder", "AtriumFinder.exe"));
+    private const int FinderWidth = 1440, FinderHeight = 830, FinderMargin = 45;
+    private const float FinderScale = 1.5f;
+    private sealed record FinderFrameRequest(int Generation, Lazy<Photo> Photo, BarSettings Settings);
+    private FinderFrameRequest? _finderRequest;
+    private bool _finderRendering;
+    private WriteableBitmap? _finderBitmap;
+    private Photo? _finderPhoto;
+    private byte[]? _finderPhotoPixels;
+
+    private async void ShowFinderPreview()
+    {
+        if (_finderRequest is { } previous && previous.Generation == Photo.Generation &&
+            previous.Settings.SameMaterial(CurrentSettings) && previous.Settings.CornerRadius == CurrentSettings.CornerRadius)
+        {
+            return;
+        }
+        _finderRequest = new FinderFrameRequest(Photo.Generation, Photo.Capture(), CurrentSettings.Clone());
+        if (_finderRendering) return;
+        _finderRendering = true;
+        if (FinderForeground.Source == null)
+        {
+            using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Finder.foreground.png")!;
+            using var source = stream.AsRandomAccessStream();
+            var foreground = new BitmapImage();
+            foreground.SetSource(source);
+            FinderForeground.Source = foreground;
+        }
+        FinderFrameRequest rendered;
+        do
+        {
+            rendered = _finderRequest;
+            byte[] pixels = await Task.Run(() => RenderFinderMaterial(rendered.Photo.Value, rendered.Settings));
+            if (!_updatesClosed && rendered.Generation == Photo.Generation)
+            {
+                _finderBitmap ??= new WriteableBitmap(FinderWidth, FinderHeight);
+                using (var target = _finderBitmap.PixelBuffer.AsStream()) target.Write(pixels);
+                _finderBitmap.Invalidate();
+                FinderPreview.Source = _finderBitmap;
+                Ready("finder", rendered.Generation);
+            }
+        } while (!_updatesClosed && rendered != _finderRequest);
+        _finderRendering = false;
+    }
+
+    private byte[] RenderFinderMaterial(Photo photo, BarSettings settings)
+    {
+        if (_finderPhoto != photo)
+        {
+            _finderPhotoPixels ??= new byte[FinderWidth * FinderHeight * 4];
+            photo.Paint(_finderPhotoPixels, FinderWidth, FinderHeight, FinderWidth, FinderHeight, 0, 0, 1);
+            _finderPhoto = photo;
+        }
+        var device = CanvasDevice.GetSharedDevice();
+        using var source = CanvasBitmap.CreateFromBytes(device, _finderPhotoPixels!, FinderWidth, FinderHeight, DirectXPixelFormat.B8G8R8A8UIntNormalized);
+        using var output = new CanvasRenderTarget(device, FinderWidth, FinderHeight, 96);
+        using var frost = new GaussianBlurEffect { Source = source, BlurAmount = (float)settings.Blur * 32 * FinderScale, BorderMode = EffectBorderMode.Hard };
+        float radius = (float)settings.CornerRadius * FinderScale;
+        using var window = CanvasGeometry.CreateRoundedRectangle(device, FinderMargin, FinderMargin, FinderWidth - 2 * FinderMargin, FinderHeight - 2 * FinderMargin, radius, radius);
+        var tint = TintColor(settings.Tint);
+        tint.A = (byte)Math.Round(255 * (1 - settings.Transparency));
+        // Golden Gate 的深色文件区覆盖 80% 底色，侧栏底色随原生前景一起绘制。
+        var content = Windows.UI.Color.FromArgb(204, 30, 30, 30);
+        using (var draw = output.CreateDrawingSession())
+        {
+            draw.DrawImage(source);
+            using var clip = draw.CreateLayer(1, window);
+            draw.DrawImage(frost);
+            draw.FillRectangle(0, 0, FinderWidth, FinderHeight, tint);
+            draw.FillRectangle(FinderMargin + 315, FinderMargin, 1035, 740, content);
+        }
+        byte[] pixels = output.GetPixelBytes();
+        // 原生工具栏采样窗口底色，采样范围延伸到窗口边界之外。
+        using (var draw = output.CreateDrawingSession())
+        {
+            draw.DrawImage(frost);
+            draw.FillRectangle(0, 0, FinderWidth, FinderHeight, tint);
+            draw.FillRectangle(0, 0, FinderWidth, FinderHeight, content);
+        }
+        // 按钮均在前 112 行；保留折射、模糊采样所需的上下边距。
+        const int ToolbarBackdropHeight = 300;
+        var backdrop = Backdrop.FromPixels(FinderWidth, ToolbarBackdropHeight, output.GetPixelBytes(0, 0, FinderWidth, ToolbarBackdropHeight));
+        var spec = GlassSpec.For(settings, FinderScale);
+        var button = spec with
+        {
+            Radius = 27,
+            Inset = 0,
+            FlatFace = true,
+            BlurLod = 1 + 4.5f * (float)settings.Blur,
+            TintMix = spec.TintMix * 0.4f,
+            Highlight = spec.Highlight * 0.76f,
+            Shadow = spec.Shadow * 0.5f
+        };
+        // 坐标来自 900 DIP 原生窗口的 ToolRect，包含相邻控件之间的间距。
+        foreach (var (left, width) in FinderToolbarButtons)
+            GlassRenderer.Draw(backdrop, pixels, left, 57, width, 54, button);
+        return pixels;
+    }
+
+    private static readonly (int Left, int Width)[] FinderToolbarButtons = [(372, 110), (816, 240), (1068, 71), (1151, 166), (1329, 54)];
+    private static bool OwnsFinderVerb(string kind)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{kind}\shell");
+        using var command = key?.OpenSubKey(@"Atrium.Finder\command");
+        return string.Equals(key?.GetValue(null) as string, "Atrium.Finder", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(command?.GetValue(null) as string, $"\"{FinderPath}\" \"%1\"", StringComparison.OrdinalIgnoreCase);
+    }
+    private void RefreshFinder()
+    {
+        bool folders = OwnsFinderVerb("Directory"), drives = OwnsFinderVerb("Drive");
+        bool installed = System.IO.File.Exists(FinderPath);
+        bool enabled = installed && CurrentSettings.Finder && _session.Saved.Finder;
+        OpenFinderButton.IsEnabled = enabled;
+        DefaultFinderButton.IsEnabled = enabled && !(folders && drives);
+        RestoreFinderButton.IsEnabled = installed && (folders || drives);
+        FinderState.Text = Loc.T(!installed ? "Finder is missing from the installation folder." : CurrentSettings.Finder != _session.Saved.Finder ? "Save to apply the Finder setting." :
+            folders && drives ? "Folders and drives open in Atrium Plus Finder." :
+            folders || drives ? "Only some folder associations use Finder." : "Folders and drives use the current Windows default.");
+    }
+    private void OnFinderToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.Finder = FinderSwitch.IsOn;
+        Changed();
+        RefreshFinder();
+    }
+    private void OnOpenFinder(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo(FinderPath) { UseShellExecute = false });
+    private async Task<bool> RunFinderAssociationAsync(bool enable)
+    {
+        if (!enable && !OwnsFinderVerb("Directory") && !OwnsFinderVerb("Drive")) return true;
+        using var process = Process.Start(new ProcessStartInfo(FinderPath, enable ? "--set-default" : "--restore-default") { UseShellExecute = false })!;
+        await process.WaitForExitAsync();
+        if (process.ExitCode == 0) return true;
+        ShowMessage(InfoBarSeverity.Error, Loc.T("Could not change folder associations"), new System.ComponentModel.Win32Exception(process.ExitCode).Message);
+        return false;
+    }
+    private async void OnFinderDefault(object sender, RoutedEventArgs e) { await RunFinderAssociationAsync(true); RefreshFinder(); }
+    private async void OnFinderRestore(object sender, RoutedEventArgs e) { await RunFinderAssociationAsync(false); RefreshFinder(); }
+}

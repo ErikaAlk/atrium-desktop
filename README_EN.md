@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/hero.jpg" alt="Atrium Plus" width="100%">
+  <img src="docs/images/readme/hero-plus.jpg" alt="Atrium Plus" width="100%">
 </p>
 
 ## More than a desktop theme

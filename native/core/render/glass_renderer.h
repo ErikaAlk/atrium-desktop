@@ -34,7 +34,7 @@ struct GlassParams {
     // Melting parts (GlassShape::parts), window px; partCount 0: the shape above.
     float parts[10][4];
     float partRadii[10][4];
-    float partCount, melt, partMix, pad1; // partMix: 0 the parts, 1 the rectangle above (Shape, Radius)
+    float partCount, melt, partMix, flatFace; // flatFace suppresses broad surface lighting on shallow controls
     float tailX, tailHalfWidth, tailHeight, tailInset; // optional Dock label pointer
     float waveX, waveWidth, waveHeight, wavePad; // optional upward Dock hover wave
     D2D1_MATRIX_3X2_F fromArea{1, 0, 0, 1, 0, 0}; // window px to layout px (EdgeFrame::FromAreaMatrix)
@@ -78,6 +78,7 @@ public:
     void SetOffset(POINT offset);
     int Width() const { return w_; }
     int Height() const { return h_; }
+    IDXGISwapChain1* SwapChain() const { return swap_.get(); }
 
     // Copies the backdrop under the surface (monitor-relative px) into the ROI
     // and queues its comparison with the ROI used for the last present (D04).
@@ -131,6 +132,12 @@ private:
     winrt::com_ptr<ID3D11VertexShader> vs_;
     winrt::com_ptr<ID3D11PixelShader> ps_, basicPs_;
     winrt::com_ptr<ID3D11PixelShader> edgePs_;
+    winrt::com_ptr<ID3D11PixelShader> reducePs_;
+    struct ReductionLevel {
+        winrt::com_ptr<ID3D11ShaderResourceView> source;
+        winrt::com_ptr<ID3D11RenderTargetView> target;
+    };
+    std::vector<ReductionLevel> reductionLevels_;
     winrt::com_ptr<ID3D11Buffer> edgeCb_;
     winrt::com_ptr<ID3D11RenderTargetView> roiRtv_;
     winrt::com_ptr<ID3D11Texture2D> edgeSource_;

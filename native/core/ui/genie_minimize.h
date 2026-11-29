@@ -1,13 +1,8 @@
 // The genie effect, as macOS minimizes (setting genieMinimize): a window going down pours into its icon on
 // the bar, its sides bending towards the icon while the picture slides down into it, the rows nearest the
 // bar first; one the bar restores pours back out of its icon the same way and dissolves into the window.
-// Windows' own minimize animation is off for the window in front while this is on
-// (DWMWA_TRANSITIONS_FORCEDISABLED), once a picture of it is at hand, and back on as soon as it is down,
-// so restoring it some other way is Windows' own. A minimized window has nothing to show: the picture is
-// kept fresh while it is in front (often while the pointer is near its caption buttons, where a minimize
-// comes from), as Stage Manager keeps its pictures; the bar's own click takes a fresh one first. The
-// effect's layer is on screen, empty and click-through, before a minimize can come, so the first frame
-// is there as the window goes. Windows Stage Manager flies itself are left to it.
+// 为参与动画的 Dock 窗口预先关闭系统最小化过渡。前台窗口使用合成器快照；
+// 缺少快照时从 DWM 窗口缩略图绘制同一条动画路径。台前调度管理的窗口由其自行处理。
 #pragma once
 
 #include "ui/surface.h"
@@ -19,9 +14,13 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace atrium {
+
+struct TaskItem;
+struct GenieThumbnails;
 
 class GenieMinimize {
 public:
@@ -33,6 +32,7 @@ public:
     GenieMinimize& operator=(const GenieMinimize&) = delete;
 
     void SetEnabled(bool on);
+    void UpdateTasks(const std::vector<TaskItem>& items);
     void Minimizing(HWND window); // EVENT_SYSTEM_MINIMIZESTART
     // The bar's click (TaskModel::SetWindowSteps): `minimize` runs once a fresh picture of the window is at
     // hand; `restore` runs when the window has poured back out of its icon. False: not for the genie.
@@ -43,10 +43,12 @@ private:
     struct Picture {
         std::shared_ptr<const WindowPicture> large;
         ULONGLONG taken = 0; // asked for or taken
+        ULONGLONG lastSeen = 0;
         RECT frame{};        // where the window was, screen px
     };
     struct Flight {
         std::shared_ptr<const WindowPicture> picture;
+        std::shared_ptr<GenieThumbnails> thumbnails;
         std::wstring key;
         RECT from{}, to{}; // screen px
         double startMs = 0; // 0: from its first frame on screen
@@ -58,10 +60,13 @@ private:
     void Watch();                                              // kWatchTimer: the window in front, its picture, its animations
     void Release(HWND window, bool restoreTransitions = true); // its own animations back (unless another owner took it)
     void Hold(HWND window);                                    // its own animations off
-    RECT FlightBounds(const RECT& fallback) const;
-    void Arm(const RECT& frame); // the layer on the flights' monitor(s), empty, for a while
+    void PlaceFlights();
+    void Prepare(HWND window);
+    void PresentBeforeMinimize(HWND window);
+    void DiscardPrepared();
     void Shutdown();
     void Launch(Flight f);
+    bool SourceFor(Flight& flight);
     void RunPending();            // the bar's minimize, its picture taken (or not in time)
     void RunRestores();           // flights out of the icon that have landed
     void Paint(Canvas& c);
@@ -74,10 +79,12 @@ private:
     std::function<bool(HWND)> skip_;
     bool enabled_ = false;
     HWINEVENTHOOK hook_ = nullptr;
+    HWINEVENTHOOK foregroundHook_ = nullptr;
     HWND front_ = nullptr, held_ = nullptr; // the window in front; the one whose animations are off
-    ULONGLONG frontSince_ = 0;
     std::unordered_map<HWND, Picture> pictures_;
+    std::unordered_set<HWND> armed_;
     std::vector<Flight> flights_;
+    std::optional<Flight> prepared_;
     unsigned flightGen_ = 0;
     HWND pending_ = nullptr; // the bar's minimize, waiting for its picture
     std::function<void()> pendingMinimize_;

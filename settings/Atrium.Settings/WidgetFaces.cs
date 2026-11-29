@@ -96,6 +96,9 @@ internal static partial class WidgetFaces
     internal static string CanonicalCity(string name) =>
         WorldCities.FirstOrDefault(c => c.Name == name || c.Legacy == name).Name ?? name;
 
+    private static string LocalCity() =>
+        Loc.T(WorldCities.FirstOrDefault(c => c.Zone == TimeZoneInfo.Local.Id).Name ?? "Local");
+
     // WidgetCities: the widget's own choice where it made one, else the defaults.
     private static string[] CitiesOf(string kind, IReadOnlyList<string>? chosen)
     {
@@ -155,7 +158,7 @@ internal static partial class WidgetFaces
         switch (kind)
         {
             case "clock" when size == "small":
-                ClockFace(c, w / 2, h / 2, h / 2 - 9, now, p.Face, p.Text, true, Loc.T("Beijing"), p.Sub, p);
+                ClockFace(c, w / 2, h / 2, h / 2 - 9, now, p.Face, p.Text, true, LocalCity(), p.Sub, p);
                 break;
             case "clock":
                 {
@@ -176,7 +179,7 @@ internal static partial class WidgetFaces
             case "digital":
                 {
                     double leftW = size == "small" ? w - 2 * Pad : 150;
-                    Text(c, Loc.T("Local"), Pad + 2, Pad, Pad + leftW, Pad + 18, 12.5, p.Sub, 2, 0, p);
+                    Text(c, LocalCity(), Pad + 2, Pad, Pad + leftW, Pad + 18, 12.5, p.Sub, 2, 0, p);
                     // Match the core's fixed daily size, with one DIP of glyph-rounding headroom.
                     double fit = TextWidth("00:00", 50, "TitleFont");
                     double timeW = leftW - 1;

@@ -365,16 +365,16 @@ LRESULT CALLBACK Surface::Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
 }
 
-void Surface::Place(RECT rect)
+void Surface::Place(RECT rect, HWND behind)
 {
     rect_ = rect;
     scale_ = PopupScale(rect);
     int inset = InsetPx();
     window_ = RECT{rect.left - inset, rect.top - inset, rect.right + inset, rect.bottom + inset};
-    ApplyPlacement();
+    ApplyPlacement(behind);
 }
 
-void Surface::ApplyPlacement()
+void Surface::ApplyPlacement(HWND behind)
 {
     if (desktopLayer_) {
         MONITORINFO monitor{sizeof(monitor)};
@@ -400,7 +400,7 @@ void Surface::ApplyPlacement()
         }
         return;
     }
-    SetWindowPos(hwnd_, HWND_TOPMOST, window_.left, window_.top, window_.right - window_.left, window_.bottom - window_.top, SWP_NOACTIVATE);
+    SetWindowPos(hwnd_, behind ? behind : HWND_TOPMOST, window_.left, window_.top, window_.right - window_.left, window_.bottom - window_.top, SWP_NOACTIVATE);
     ApplyRegion();
 }
 
@@ -438,10 +438,10 @@ void Surface::ApplyRegion()
         DeleteObject(shape);
 }
 
-void Surface::Show(RECT rect, bool activate, POINT anchor, bool pop)
+void Surface::Show(RECT rect, bool activate, POINT anchor, bool pop, HWND behind)
 {
     KillTimer(hwnd_, kHideTimer);
-    Place(rect);
+    Place(rect, behind);
     anchor_ = anchor;
     const bool wasVisible = visible_;
     bool wasHiding = hiding_;
@@ -451,9 +451,12 @@ void Surface::Show(RECT rect, bool activate, POINT anchor, bool pop)
         firstPaint_ = !wasHiding;
         if (!wasHiding)
             StartGlassWait();
-        ShowWindow(hwnd_, activate && activatable_ ? SW_SHOW : SW_SHOWNOACTIVATE);
+        if (behind)
+            SetWindowPos(hwnd_, behind, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        else
+            ShowWindow(hwnd_, activate && activatable_ ? SW_SHOW : SW_SHOWNOACTIVATE);
     }
-    if (!desktopLayer_)
+    if (!desktopLayer_ && !behind)
         SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | (activate && activatable_ ? 0 : SWP_NOACTIVATE));
     if (activate && activatable_ && !SetForegroundWindow(hwnd_))
         SwitchToThisWindow(hwnd_, TRUE);

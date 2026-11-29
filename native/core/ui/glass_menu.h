@@ -36,6 +36,7 @@ public:
     // runs when it closes either way (after onPick).
     void Open(std::vector<MenuEntry> entries, POINT at, MenuPlace place, std::function<void(int)> onPick, std::function<void()> onClosed = nullptr);
     void Close();
+    void EnableReorder(std::function<void(int, int)> reorder) { reorder_ = std::move(reorder); }
     bool Visible() const { return surface_.Visible(); }
     HWND Hwnd() const { return surface_.Hwnd(); }
 
@@ -52,6 +53,9 @@ private:
     std::vector<D2D1_RECT_F> rows_; // DIP, by entry
     std::function<void(int)> onPick_;
     std::function<void()> onClosed_;
+    std::function<void(int, int)> reorder_;
+    POINT pressPoint_{};
+    bool dragging_ = false;
     int hover_ = -1, pressed_ = -1;
     float scroll_ = 0, contentH_ = 0, viewH_ = 0; // DIP: a menu taller than the work area scrolls
     bool tracking_ = false, marks_ = false;

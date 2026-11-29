@@ -115,7 +115,7 @@ internal sealed class BarSettings
     public bool WidgetsOnRight { get; set; }
     public string WidgetBackdrop { get; set; } = "desktop"; // desktop (captured live) | wallpaper (the files, least work)
     public bool StageManager { get; set; }             // the app in front on the stage, the others in a strip at the side
-    public bool StageOnRight { get; set; }             // the strip's side; left by default (the widgets take the other side)
+    public bool StageOnRight { get; set; }             // the strip's side; left by default
     public bool StageAutoHide { get; set; }            // the strip only comes out while the pointer rests on its edge
     public bool StageMinimize { get; set; }            // a window minimized on the stage goes to the strip (off unless chosen)
     public bool StageDragMerge { get; set; } = true;   // a window released over a group in the strip joins it
@@ -131,6 +131,7 @@ internal sealed class BarSettings
     public List<string> StageExcluded { get; set; } = [.. StageExcludedDefaults];
     public string WidgetMaterial { get; set; } = "glass"; // glass (the bar's) | dusk (dimmed glass, white ink) | color (their own faces)
     public bool HideTaskbar { get; set; } = true;      // the system taskbar is hidden while Atrium runs
+    public bool Finder { get; set; }
     public bool GenieMinimize { get; set; }            // windows minimize into their bar icon with the genie effect
     public bool WindowPeek { get; set; } = true;       // resting on a window's picture in the bar's preview shows that window, the others veiled
     public bool HideBanners { get; set; }              // Do Not Disturb: no system banners, notifications still become cards
@@ -275,6 +276,7 @@ internal sealed class BarSettings
             ["stageCloseButton"] = StageCloseButton,
             ["widgetMaterial"] = WidgetMaterial,
             ["hideTaskbar"] = HideTaskbar,
+            ["finder"] = Finder,
             ["genieMinimize"] = GenieMinimize,
             ["windowPeek"] = WindowPeek,
             ["hideBanners"] = HideBanners,
@@ -401,6 +403,7 @@ internal sealed class BarSettings
         string widgetMaterial = Str("widgetMaterial", f.WidgetMaterial);
         s.WidgetMaterial = widgetMaterial is "dusk" or "color" ? widgetMaterial : "glass";
         s.HideTaskbar = Flag("hideTaskbar", f.HideTaskbar);
+        s.Finder = Flag("finder", f.Finder);
         s.GenieMinimize = Flag("genieMinimize", f.GenieMinimize);
         s.WindowPeek = Flag("windowPeek", f.WindowPeek);
         s.HideBanners = Flag("hideBanners", f.HideBanners);
@@ -569,7 +572,7 @@ internal sealed class BarSettings
         StageDragMerge == o.StageDragMerge && StageCloseButton == o.StageCloseButton &&
         StageAvoid == o.StageAvoid &&
         StageExcluded.SequenceEqual(o.StageExcluded, StringComparer.OrdinalIgnoreCase) && WidgetMaterial == o.WidgetMaterial &&
-        HideTaskbar == o.HideTaskbar && GenieMinimize == o.GenieMinimize &&
+        HideTaskbar == o.HideTaskbar && Finder == o.Finder && GenieMinimize == o.GenieMinimize &&
         WindowPeek == o.WindowPeek && HideBanners == o.HideBanners &&
         RemoteVisible == o.RemoteVisible &&
         WinKeyStart == o.WinKeyStart && WinNumbers == o.WinNumbers &&

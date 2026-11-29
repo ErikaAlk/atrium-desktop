@@ -125,7 +125,7 @@ struct Settings {
     std::wstring widgetBackdrop = L"desktop"; // the widgets' glass: desktop (captured live, D38) | wallpaper (the files, least work)
     // Stage Manager (ui/stage_manager.h): the app in front on the stage, the others in a strip at the side.
     bool stageManager = false;
-    bool stageOnRight = false;       // the strip's side; left by default (the widgets take the other side)
+    bool stageOnRight = false;       // the strip's side; left by default
     bool stageAutoHide = false;      // the strip only comes out while the pointer rests on its edge of the screen
     bool stageMinimize = false;      // a window minimized on the stage goes to the strip
     bool stageDragMerge = true;      // a window released over a group in the strip joins it
@@ -139,6 +139,7 @@ struct Settings {
     std::wstring widgetMaterial = L"glass";
     // Windows' own shell (shell/system_chrome.h): put back when turned off or on exit.
     bool hideTaskbar = true;         // the system taskbar is hidden while Atrium runs (a new installation's default)
+    bool finder = false;
     bool genieMinimize = false;      // windows minimize into their bar icon with the genie effect
     bool windowPeek = true;          // resting on a window's picture in the bar's preview shows that window, the others veiled
     bool hideBanners = false;        // Do Not Disturb: no system banners, the notifications still become cards

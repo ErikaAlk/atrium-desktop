@@ -14,7 +14,7 @@ namespace Atrium.Settings;
 //     (on screen the lod is relative to device pixels, here to the scaled-down specimen);
 //   - the "screen" is the specimen photo (Photo.cs) with a CPU-built mip chain.
 
-// The photo behind the glass, level 0 plus a box-filtered mip chain (what GenerateMips gives the shader).
+// 预览背景与原生着色器使用相同的重叠滤波权重。
 internal sealed class Backdrop
 {
     public readonly int Width, Height;
@@ -33,7 +33,11 @@ internal sealed class Backdrop
     {
         byte[] l0 = new byte[pw * ph * 4];
         (photo ?? Photo.Default).Paint(l0, pw, ph, (float)artW, (float)artH, (float)x0, (float)y0, (float)ppd);
+        return FromPixels(pw, ph, l0);
+    }
 
+    internal static Backdrop FromPixels(int pw, int ph, byte[] l0)
+    {
         var mips = new List<byte[]> { l0 };
         var mw = new List<int> { pw };
         var mh = new List<int> { ph };
@@ -45,15 +49,22 @@ internal sealed class Backdrop
             byte[] dst = new byte[w * h * 4];
             void Row(int y)
             {
-                int y0r = Math.Min(2 * y, sh - 1), y1r = Math.Min(2 * y + 1, sh - 1);
+                int row0 = Math.Max(2 * y - 1, 0) * sw;
+                int row1 = 2 * y * sw;
+                int row2 = Math.Min(2 * y + 1, sh - 1) * sw;
+                int row3 = Math.Min(2 * y + 2, sh - 1) * sw;
                 for (int x = 0; x < w; x++)
                 {
-                    int x0r = Math.Min(2 * x, sw - 1), x1r = Math.Min(2 * x + 1, sw - 1);
-                    int a = (y0r * sw + x0r) * 4, b = (y0r * sw + x1r) * 4, c = (y1r * sw + x0r) * 4, d = (y1r * sw + x1r) * 4;
+                    int x0 = Math.Max(2 * x - 1, 0), x1 = 2 * x;
+                    int x2 = Math.Min(x1 + 1, sw - 1), x3 = Math.Min(x1 + 2, sw - 1);
                     int o = (y * w + x) * 4;
-                    dst[o] = (byte)((src[a] + src[b] + src[c] + src[d] + 2) / 4);
-                    dst[o + 1] = (byte)((src[a + 1] + src[b + 1] + src[c + 1] + src[d + 1] + 2) / 4);
-                    dst[o + 2] = (byte)((src[a + 2] + src[b + 2] + src[c + 2] + src[d + 2] + 2) / 4);
+                    for (int channel = 0; channel < 3; channel++)
+                    {
+                        int Horizontal(int row) => src[(row + x0) * 4 + channel] + src[(row + x3) * 4 + channel]
+                            + 3 * (src[(row + x1) * 4 + channel] + src[(row + x2) * 4 + channel]);
+                        int sum = Horizontal(row0) + Horizontal(row3) + 3 * (Horizontal(row1) + Horizontal(row2));
+                        dst[o + channel] = (byte)((sum + 32) / 64);
+                    }
                     dst[o + 3] = 255;
                 }
             }
@@ -70,7 +81,7 @@ internal sealed class Backdrop
 internal readonly record struct GlassSpec(
     float Radius, float Edge, float Refract, float Dispersion, float BlurLod, float BlurMix,
     float TintMix, Vector3 Tint, float Highlight, float Shadow, float Inset, float Rim = 1,
-    float WaveX = 0, float WaveWidth = 0, float WaveHeight = 0)
+    float WaveX = 0, float WaveWidth = 0, float WaveHeight = 0, bool FlatFace = false)
 {
     public const double InsetDip = 14; // kInsetDip in bar.cpp: room for the drop shadow
     public int RiseInset => (int)MathF.Ceiling(WaveHeight); // extra room above the base shape
@@ -174,9 +185,10 @@ internal static class GlassRenderer
         float py = ly + 0.5f, cy = py - (h + p.RiseInset) * 0.5f;
         float shadowK = 1f / MathF.Max(inset * 0.35f, 1f);
         float edge = MathF.Max(p.Edge, 1f);
-        float blurStep = MathF.Pow(2f, p.BlurLod) * 0.75f;
+        float lod = Math.Clamp(p.BlurLod, 0, bg.Mips.Length - 1);
         float sheenT = Sat(1 - (py - inset - p.RiseInset) / MathF.Max(2 * by, 1f));
-        float sheen = p.Highlight * 0.045f * sheenT * sheenT;
+        float faceLight = p.FlatFace ? 0 : 1;
+        float sheen = p.Highlight * 0.045f * sheenT * sheenT * faceLight;
         int xs = Math.Max(0, -winX), xe = Math.Min(winW, bg.Width - winX);
         int rowBase = (dstY + ly) * stride + dstX;
         bool needSharp = p.BlurMix < 1f, needSoft = p.BlurMix > 0f;
@@ -257,9 +269,12 @@ internal static class GlassRenderer
             if (needSoft)
             {
                 float qx = ix + ox, qy = iy + oy;
-                soft = Tex(bg, qx, qy, p.BlurLod) * 0.4f
-                     + (Tex(bg, qx + blurStep, qy, p.BlurLod) + Tex(bg, qx - blurStep, qy, p.BlurLod)
-                      + Tex(bg, qx, qy + blurStep, p.BlurLod) + Tex(bg, qx, qy - blurStep, p.BlurLod)) * 0.15f;
+                soft = Blurred(bg, qx, qy, lod);
+                if (p.Dispersion != 0 && (ox != 0 || oy != 0))
+                {
+                    soft.X = Blurred(bg, qx + ox * p.Dispersion, qy + oy * p.Dispersion, lod).X;
+                    soft.Z = Blurred(bg, qx - ox * p.Dispersion, qy - oy * p.Dispersion, lod).Z;
+                }
             }
             var col = sharp + (soft - sharp) * p.BlurMix;
 
@@ -273,13 +288,13 @@ internal static class GlassRenderer
             float back = Sat(-(nx * Light.X + ny * Light.Y));
             float rimLine = 1 - Smoothstep(0f, 1.6f, depth);
             float glow = Sat(1 - depth / (edge * 1.6f));
-            float add = p.Highlight * p.Rim * rimLine * (0.22f + 0.78f * lit + 0.35f * back)
-                      + p.Highlight * glow * glow * lit * 0.16f + sheen;
-            col += new Vector3(add);
+            float specular = p.Rim * rimLine * (0.22f + 0.78f * lit + 0.35f * back) + glow * glow * lit * 0.16f * faceLight;
+            col += (Vector3.One - Vector3.Clamp(col, Vector3.Zero, Vector3.One)) * (p.Highlight * specular * (0.32f + 0.68f * Sat(luma)));
+            col += new Vector3(sheen);
 
             // Depth: a light shade where the lens bends the most.
             float band = Smoothstep(0f, edge * 0.5f, depth) * (1 - Smoothstep(edge * 0.5f, edge * 1.3f, depth));
-            col *= 1 - 0.05f * band * (1 - lit);
+            col *= 1 - 0.05f * band * (1 - lit) * faceLight;
 
             col = Vector3.Clamp(col, Vector3.Zero, Vector3.One);
             float a = cov + (1 - cov) * shadowA;
@@ -361,6 +376,30 @@ internal static class GlassRenderer
 
     // Bg.SampleLevel(Linear, ...) with trilinear filtering and clamped addressing.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static (float Near, float Far, float Blend) CubicAxis(float pixel, float scale)
+    {
+        float origin = MathF.Floor(pixel), t = pixel - origin, u = 1 - t;
+        float blend = (1 + 3 * t + 3 * t * t - 2 * t * t * t) / 6;
+        return ((origin + 0.5f - u * u * u / (6 * (1 - blend))) * scale,
+                (origin + 1.5f + t * t * t / (6 * blend)) * scale, blend);
+    }
+
+    private static Vector3 CubicBackdrop(Backdrop bg, float x, float y, int level)
+    {
+        float scale = 1 << level;
+        var (x0, x1, tx) = CubicAxis(x / scale - 0.5f, scale);
+        var (y0, y1, ty) = CubicAxis(y / scale - 0.5f, scale);
+        return Vector3.Lerp(Vector3.Lerp(Bilerp(bg, level, x0, y0), Bilerp(bg, level, x1, y0), tx),
+                            Vector3.Lerp(Bilerp(bg, level, x0, y1), Bilerp(bg, level, x1, y1), tx), ty);
+    }
+
+    private static Vector3 Blurred(Backdrop bg, float x, float y, float lod)
+    {
+        int level = (int)lod;
+        var color = CubicBackdrop(bg, x, y, level);
+        return lod == level ? color : Vector3.Lerp(color, CubicBackdrop(bg, x, y, level + 1), lod - level);
+    }
+
     private static Vector3 Tex(Backdrop bg, float x, float y, float lod)
     {
         int maxL = bg.Mips.Length - 1;

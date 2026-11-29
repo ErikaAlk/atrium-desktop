@@ -273,13 +273,14 @@ void BarPainter::DrawItem(ID2D1DeviceContext2* d2d, const BarScene& scene, const
     const D2D1_RECT_F icon = D2D1::RectF(it.icon.left + dx, it.icon.top, it.icon.right + dx, it.icon.bottom);
     const float size = icon.right - icon.left, bx = (icon.left + icon.right) / 2, bottom = icon.bottom;
     const float grow = wave_.Scale(bx, std::max(1.f, plate.right - plate.left)), cx = MapX(bx);
-    const float hover = motion::EaseOut(m.hover), lift = motion::EaseOut(m.lift);
+    const float hover = m.hover.value, lift = motion::EaseOut(m.lift);
     const EdgeFrame frame = BarFrameFor(scene);
     const D2D1_RECT_F plateArea = frame.ToArea(plate), iconArea = frame.ToArea(icon);
     const D2D1_POINT_2F plateAnchor = frame.ToArea(D2D1::Point2F(bx, plate.bottom));
     const D2D1_POINT_2F plateShift = BarVectorToArea(frame, cx - bx, 0);
 
-    DrawItemPlates(d2d, scene, brush, wash, plateArea, plateAnchor, plateShift, grow, magnifying, hover, lift, m.alert, m.appear, m.alertSince, lastMs_);
+    const float individualWash = it.key.starts_with(L"#") ? hover : 0.f;
+    DrawItemPlates(d2d, scene, brush, wash, plateArea, plateAnchor, plateShift, grow, magnifying, individualWash, lift, m.alert, m.appear, m.alertSince, lastMs_);
 
     const float k = grow * (magnifying ? 1.f : 1 + 0.06f * hover) * (1 + 0.08f * lift) * (1 - 0.08f * m.press) * (0.85f + 0.15f * m.appear) *
                     (m.leaving ? 0.45f + 0.55f * m.appear : 1.f);
