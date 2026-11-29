@@ -2,6 +2,7 @@
 
 #include "../clock.h"
 #include "../log.h"
+#include "../motion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,53 @@ namespace {
 // settled: cell by cell all along, the widgets were painted at every frame of it, and the render thread
 // (the bar's too) was held up to 50 ms.
 constexpr double kDesktopSettleMs = 250;
+
+// Animate the material boundary in screen coordinates. Scaling the composed
+// glass visual would also move already sampled desktop pixels with the panel.
+bool AnimatePanelGlass(const GlassPanel& panel, double now, std::vector<GlassParams>& shapes)
+{
+    if (panel.popStartMs == 0)
+        return false;
+    const float elapsed = float(std::max(0.0, now - panel.popStartMs));
+    if (panel.popOpen && elapsed >= 600)
+        return false;
+    float scale = 0.92f, velocity = 0;
+    if (panel.popOpen)
+        motion::kPop.Step(scale, velocity, 1.f, elapsed / 1000.f);
+    else
+        scale = 1.f - 0.05f * motion::EaseOut(elapsed / 130.f);
+    const float opacity = panel.popOpen ? motion::EaseOut(elapsed / 160.f) : 1.f - motion::EaseOut(elapsed / 120.f);
+    auto x = [&](float value) { return panel.popX + (value - panel.popX) * scale; };
+    auto y = [&](float value) { return panel.popY + (value - panel.popY) * scale; };
+    for (GlassParams& g : shapes) {
+        g.shapeL = x(g.shapeL);
+        g.shapeR = x(g.shapeR);
+        g.shapeT = y(g.shapeT);
+        g.shapeB = y(g.shapeB);
+        g.radius *= scale;
+        g.edge *= scale;
+        g.inset *= scale;
+        g.melt *= scale;
+        g.tailX = x(g.tailX);
+        g.tailHalfWidth *= scale;
+        g.tailHeight *= scale;
+        g.tailInset *= scale;
+        g.rippleX = x(g.rippleX);
+        g.rippleY = y(g.rippleY);
+        g.rippleR *= scale;
+        g.fade = 1.f - (1.f - g.fade) * opacity;
+        for (int i = 0; i < int(g.partCount); ++i) {
+            auto& bounds = g.parts[i];
+            bounds[0] = x(bounds[0]);
+            bounds[1] = y(bounds[1]);
+            bounds[2] = x(bounds[2]);
+            bounds[3] = y(bounds[3]);
+            for (float& radius : g.partRadii[i])
+                radius *= scale;
+        }
+    }
+    return elapsed < (panel.popOpen ? 600.f : 130.f);
+}
 
 void UpdatePanelInkGrid(const Readback& rb, const Settings& settings, float panelScale, int w, int h, InkGrid& current, bool& dark, bool& inkOwed)
 {
@@ -258,22 +306,26 @@ PanelGlassHost::StepResult PanelGlassHost::AcquirePanelCaptures()
     return StepResult::Ok;
 }
 
+void PanelGlassHost::FinishBurst(PanelState& ps)
+{
+    if (ps.burstFrames >= 4) {
+        wchar_t title[64] = {};
+        InternalGetWindowText(ps.hwnd, title, 64);
+        const double span = ps.burstLast - ps.burstStart;
+        const wchar_t* action = ps.popPhase > 0 ? L"opening" : ps.popPhase < 0 ? L"closing" : L"animated";
+        Log(L"render: %s glass %s %d presents in %.0f ms (%.0f fps), longest gap %.1f ms (moved %d, desktop %d, under %d, params %d)", title, action,
+            ps.burstFrames, span, span > 0 ? 1000.0 * (ps.burstFrames - 1) / span : 0.0, ps.burstGap, ps.burstMoved, ps.burstDesktop, ps.burstReadback,
+            ps.burstParams);
+    }
+    ps.burstFrames = 0;
+    ps.burstMoved = ps.burstDesktop = ps.burstReadback = ps.burstParams = 0;
+}
+
 void PanelGlassHost::FlushIdleBursts(double now)
 {
-    for (auto& [hwnd, ps] : panels_) {
-        if (ps.burstFrames && now - ps.burstLast > 250) {
-            if (ps.burstFrames >= 4) {
-                wchar_t title[64] = {};
-                InternalGetWindowText(hwnd, title, 64); // no message to the UI thread (it may be waiting for this glass)
-                const double span = ps.burstLast - ps.burstStart;
-                Log(L"render: %s glass animated %d presents in %.0f ms (%.0f fps), longest gap %.1f ms (moved %d, desktop %d, under %d, params %d)", title,
-                    ps.burstFrames, span, span > 0 ? 1000.0 * (ps.burstFrames - 1) / span : 0.0, ps.burstGap, ps.burstMoved, ps.burstDesktop, ps.burstReadback,
-                    ps.burstParams);
-            }
-            ps.burstFrames = 0;
-            ps.burstMoved = ps.burstDesktop = ps.burstReadback = ps.burstParams = 0;
-        }
-    }
+    for (auto& entry : panels_)
+        if (entry.second.burstFrames && now - entry.second.burstLast > 250)
+            FinishBurst(entry.second);
 }
 
 void PanelGlassHost::UpdatePanelBackdrop(PanelState& ps, const GlassPanel& p, ID3D11Texture2D* source, RECT monitorRect, double now, bool moved, bool changed,
@@ -406,10 +458,6 @@ PanelGlassHost::StepResult PanelGlassHost::RenderSinglePanel(const GlassPanel& p
     UpdatePanelBackdrop(ps, p, source, monitorRect, now, moved, changed, newDesktop);
     PanelParams(settings, panelScale, p, gp_);
     UpdatePanelInk(ps, p.hwnd, settings, panelScale, w, h, now, changed, under);
-    if (p.pop != ps.pop) {
-        r.Pop(p.popOpen, p.popX, p.popY);
-        ps.pop = p.pop;
-    }
     if (p.rippleMs > 0 && now - p.rippleMs < 720) {
         const float u = float((now - p.rippleMs) / 720);
         for (GlassParams& g : gp_) {
@@ -422,14 +470,17 @@ PanelGlassHost::StepResult PanelGlassHost::RenderSinglePanel(const GlassPanel& p
     }
     if (!r.HasBackdrop())
         return StepResult::Ok; // waits for the first capture frame under it
-    // During a geometry animation the content supplies each frame.
-    // A background-only present just before that update would consume
-    // this composition's slot and push the matching geometry a frame
-    // late. Keep the latest backdrop and draw it with the new geometry.
-    if (p.animating && r.HasPresented() && p.gen == ps.presentedGen)
-        return StepResult::Ok;
+    const bool popping = AnimatePanelGlass(p, now, gp_);
+    moving |= popping;
+    const int phase = popping ? (p.popOpen ? 1 : -1) : 0;
+    if (phase != ps.popPhase) {
+        FinishBurst(ps);
+        ps.popPhase = phase;
+    }
     const double t1 = ClockMs();
     const bool same = gp_.size() == ps.params.size() && std::memcmp(gp_.data(), ps.params.data(), gp_.size() * sizeof(GlassParams)) == 0;
+    if (p.animating && !popping && !changed && !ps.owed && same && r.HasPresented() && p.gen == ps.presentedGen)
+        return StepResult::Ok;
     if (!changed && !ps.owed && r.HasPresented() && same) {
         ps.presentedGen = p.gen;
         GlassPresented(p.hwnd, p.gen);
@@ -459,6 +510,8 @@ PanelGlassHost::RenderResult PanelGlassHost::Render(const std::vector<GlassPanel
         return {cap, false};
     for (auto it = panels_.begin(); it != panels_.end();) {
         const bool listed = std::ranges::any_of(panels, [&](const GlassPanel& p) { return p.hwnd == it->first; });
+        if (!listed)
+            FinishBurst(it->second);
         it = listed ? std::next(it) : panels_.erase(it);
     }
     const double now = ClockMs();

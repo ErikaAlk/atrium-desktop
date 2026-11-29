@@ -45,7 +45,7 @@ struct GlassPanel {
     bool visible = false;     // false removes the layer
     bool desktop = false;     // a widget: its backdrop is the desktop (DesktopBackdrop), not the screen
     bool animating = false;   // content publishes this panel's geometry on each animation frame
-    unsigned pop = 0;         // bumped to play a pop animation
+    double popStartMs = 0;    // shared clock with the content's pop animation
     bool popOpen = true;
     float popX = 0, popY = 0; // fixed point of the pop, window px
     float rippleX = 0, rippleY = 0; // press ripple centre, window px

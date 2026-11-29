@@ -108,8 +108,6 @@ void PopVisual(IDCompositionDevice* device, IDCompositionVisual* visual, bool op
     device->Commit();
 }
 
-void GlassRenderer::Pop(bool open, float cx, float cy) { PopVisual(dcomp_.get(), visual_.get(), open, cx, cy); }
-
 GlassRenderer::GlassRenderer(Gpu gpu, HWND hwnd, int width, int height, bool topmost, bool overlay, bool alignedBackdrop)
     : gpu_(std::move(gpu)),
       w_(width),
