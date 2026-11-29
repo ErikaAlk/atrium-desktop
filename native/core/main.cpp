@@ -233,7 +233,7 @@ void OpenSettings(const wchar_t* page = nullptr)
             return;
     }
     Log(L"settings: Atrium.Settings.exe not found next to %s", dir.c_str());
-    MessageBoxW(nullptr, Tr(L"Atrium.Settings.exe was not found. Make sure the Settings folder in the installation directory is complete."), L"Atrium",
+    MessageBoxW(nullptr, Tr(L"Atrium.Settings.exe was not found. Make sure the Settings folder in the installation directory is complete."), L"Atrium Plus",
                 MB_ICONWARNING);
 }
 
@@ -246,7 +246,7 @@ void AddTrayIcon()
     nid.uCallbackMessage = WM_TRAY;
     nid.hIcon = static_cast<HICON>(
         LoadImageW(g_app.instance, MAKEINTRESOURCEW(IDI_ATRIUM), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
-    wcscpy_s(nid.szTip, L"Atrium");
+    wcscpy_s(nid.szTip, L"Atrium Plus");
     g_app.trayAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
     const DWORD err = g_app.trayAdded ? 0 : GetLastError();
     DestroyIcon(nid.hIcon);
@@ -916,7 +916,7 @@ void HandleUsbMessage()
     }
     Notice notice;
     notice.source = L"usb";
-    notice.app = L"Atrium";
+    notice.app = L"Atrium Plus";
     const std::wstring list = JoinNames(names);
     if (ejected) {
         notice.title = Tr(L"Safe to remove hardware");
@@ -949,7 +949,7 @@ void HandleTrayIconsMessage(HWND h, WPARAM w)
             lastTrayNotice = now;
             Notice notice;
             notice.source = L"atrium";
-            notice.app = L"Atrium";
+            notice.app = L"Atrium Plus";
             notice.title = Tr(w == 2 ? L"Use the Windows notification area" : L"Windows notification area is unavailable");
             notice.body = Tr(w == 2 ? L"Select the icon in the Windows hidden icons panel." :
                                       L"Temporarily turn off Hide system taskbar, open the hidden icons panel, and try again.");
@@ -1168,7 +1168,7 @@ std::thread StartLogonUpdate(const Settings& settings)
 std::optional<int> HandleLaunchCommand(const atrium::CoreLaunchOptions& launch)
 {
     if (launch.uninstall) {
-        if (MessageBoxW(nullptr, Tr(L"Uninstall Atrium? Your personal settings and desktop widget layout will be kept."), L"Atrium",
+        if (MessageBoxW(nullptr, Tr(L"Uninstall Atrium Plus? Your personal settings and desktop widget layout will be kept."), L"Atrium Plus",
                         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES)
             return 0;
         wchar_t system[MAX_PATH]{};
@@ -1212,7 +1212,7 @@ HANDLE AcquireInstanceMutex(int& exitCode)
         return nullptr;
     }
     bool replaced = false;
-    if (other && MessageBoxW(nullptr, Tr(L"Atrium is running from another location. Quit it and use the version in this folder?"), L"Atrium",
+    if (other && MessageBoxW(nullptr, Tr(L"Atrium Plus is running from another location. Quit it and use the version in this folder?"), L"Atrium Plus",
                              MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
         DWORD pid = 0;
         GetWindowThreadProcessId(other, &pid);

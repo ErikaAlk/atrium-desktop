@@ -699,7 +699,7 @@ internal static class SettingsPersistence
                         {
                             throw new IOException(Format(
                                 formatError,
-                                "Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium before saving.",
+                                "Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium Plus before saving.",
                                 path, ver, BarSettings.CurrentVersion));
                         }
                         startupChanged = BarSettings.FromJson(obj, new()).StartOnLogin != s.StartOnLogin;

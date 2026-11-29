@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/atrium-256.png" alt="Atrium Desktop" width="112">
+  <img src="assets/atrium-256.png" alt="Atrium Plus" width="112">
 </p>
 
-<h1 align="center">Atrium Desktop</h1>
+<h1 align="center">Atrium Plus</h1>
 
 <p align="center">
   <b>More than a desktop theme.</b><br>
@@ -11,18 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/releases/latest"><b>Download</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#features"><b>Features</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#getting-started"><b>Getting started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md"><b>简体中文</b></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/releases"><b>Download</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#features"><b>Features</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#getting-started"><b>Getting started</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md"><b>简体中文</b></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/wynter-yaxley/atrium-desktop?style=flat-square&label=version&labelColor=1d1d1f&color=3a3a3c" alt="version"></a>
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/wynter-yaxley/atrium-desktop/build.yml?branch=main&style=flat-square&label=build&labelColor=1d1d1f" alt="build"></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/releases"><img src="https://img.shields.io/github/v/release/ErikaAlk/atrium-plus?style=flat-square&label=version&labelColor=1d1d1f&color=3a3a3c" alt="version"></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ErikaAlk/atrium-plus/build.yml?branch=personal&style=flat-square&label=build&labelColor=1d1d1f" alt="build"></a>
   <img src="https://img.shields.io/badge/Windows-11-3a3a3c?style=flat-square&labelColor=1d1d1f" alt="Windows 11">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/wynter-yaxley/atrium-desktop?style=flat-square&labelColor=1d1d1f&color=3a3a3c" alt="license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ErikaAlk/atrium-plus?style=flat-square&labelColor=1d1d1f&color=3a3a3c" alt="license"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/hero.jpg" alt="Atrium Desktop" width="100%">
+  <img src="docs/images/readme/hero.jpg" alt="Atrium Plus" width="100%">
 </p>
 
 ## More than a desktop theme
@@ -142,7 +142,7 @@ Additional strip controls:
 
 ## Getting started
 
-1. Download `Atrium-<version>-win-x64.zip` from [Releases](https://github.com/wynter-yaxley/atrium-desktop/releases/latest) and unzip it anywhere.
+1. Download `Atrium-<version>-win-x64.zip` from [Releases](https://github.com/ErikaAlk/atrium-plus/releases) and unzip it anywhere.
 2. Run `Atrium.exe`. The glass taskbar appears at the bottom of the screen; on first run it imports the apps pinned to the Windows taskbar.
 3. Double-click Atrium's tray icon, or right-click it and choose 外观设置… (Appearance settings…), to open the settings: material, size, pinned apps, notifications, widgets and the three modules' switches. Check for updates on the 关于 (About) page.
 4. Right-click the tray icon and choose 退出 Atrium (Quit Atrium) to exit completely. Settings are kept in `%LOCALAPPDATA%\Atrium`.

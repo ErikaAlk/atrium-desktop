@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/atrium-256.png" alt="Atrium Desktop" width="112">
+  <img src="assets/atrium-256.png" alt="Atrium Plus" width="112">
 </p>
 
-<h1 align="center">Atrium Desktop</h1>
+<h1 align="center">Atrium Plus</h1>
 
 <p align="center">
   <b>不仅仅是桌面美化。</b><br>
@@ -11,18 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/releases/latest"><b>下载</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#功能"><b>功能</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#开始使用"><b>开始使用</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md"><b>English</b></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/releases"><b>下载</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#功能"><b>功能</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#开始使用"><b>开始使用</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md"><b>English</b></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/wynter-yaxley/atrium-desktop?style=flat-square&label=version&labelColor=1d1d1f&color=3a3a3c" alt="version"></a>
-  <a href="https://github.com/wynter-yaxley/atrium-desktop/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/wynter-yaxley/atrium-desktop/build.yml?branch=main&style=flat-square&label=build&labelColor=1d1d1f" alt="build"></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/releases"><img src="https://img.shields.io/github/v/release/ErikaAlk/atrium-plus?style=flat-square&label=version&labelColor=1d1d1f&color=3a3a3c" alt="version"></a>
+  <a href="https://github.com/ErikaAlk/atrium-plus/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ErikaAlk/atrium-plus/build.yml?branch=personal&style=flat-square&label=build&labelColor=1d1d1f" alt="build"></a>
   <img src="https://img.shields.io/badge/Windows-11-3a3a3c?style=flat-square&labelColor=1d1d1f" alt="Windows 11">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/wynter-yaxley/atrium-desktop?style=flat-square&labelColor=1d1d1f&color=3a3a3c" alt="license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ErikaAlk/atrium-plus?style=flat-square&labelColor=1d1d1f&color=3a3a3c" alt="license"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/hero.jpg" alt="Atrium Desktop" width="100%">
+  <img src="docs/images/readme/hero.jpg" alt="Atrium Plus" width="100%">
 </p>
 
 ## 不仅仅是桌面美化
@@ -142,7 +142,7 @@ Windows 的桌面是几代设计叠起来的：任务栏、托盘、开始菜单
 
 ## 开始使用
 
-1. 从 [Releases](https://github.com/wynter-yaxley/atrium-desktop/releases/latest) 下载 `Atrium-<版本>-win-x64.zip`，解压到任意文件夹。
+1. 从 [Releases](https://github.com/ErikaAlk/atrium-plus/releases) 下载 `Atrium-<版本>-win-x64.zip`，解压到任意文件夹。
 2. 运行 `Atrium.exe`。屏幕底部会出现玻璃任务栏，第一次运行时会导入 Windows 任务栏里固定的应用。
 3. 双击托盘里的 Atrium 图标，或右键选择“外观设置…”，打开设置中心。材质、尺寸、固定的应用、通知、小组件和三个模块的开关都在这里，“关于”页里可以检查更新。
 4. 在托盘图标上右键，选择“退出 Atrium”即可完全退出。设置保存在 `%LOCALAPPDATA%\Atrium`。
