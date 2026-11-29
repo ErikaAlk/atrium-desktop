@@ -623,12 +623,13 @@ void Notifications::Layout(Mode mode)
     }
 }
 
-float Notifications::Ease(View& v, Canvas& c, const std::wstring& id, bool on, float dt)
+float Notifications::Ease(View& v, Canvas& c, const std::wstring& id, bool on)
 {
-    float& g = v.glow[id];
-    if (Glide(g, on ? 1.f : 0.f, dt, on ? 20.f : 11.f, 0.01f))
+    auto& g = v.glow[id];
+    g.Step(on, c.now);
+    if (g.moving)
         c.Continue();
-    return g;
+    return g.value;
 }
 
 float Notifications::CardRadius() const { return std::min(radius_, CardHeight() / 2); }
@@ -748,7 +749,8 @@ void Notifications::PaintCard(Canvas& c, const Notice& n, D2D1_RECT_F r, int ind
     std::wstring cardId = L"card:" + std::to_wstring(index), closeId = L"close:" + std::to_wstring(index);
     bool hot = v.hover == cardId || v.hover == closeId;
     bool pressed = v.pressed == cardId || (index == v.front && v.pressed == L"stack");
-    float glow = Ease(v, c, cardId, hot, float(std::clamp(c.now - v.lastPaint, 0.0, 100.0)));
+    float glow = Ease(v, c, cardId, hot);
+    const float closeGlow = Ease(v, c, closeId, v.hover == closeId);
     float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     // A pressed card gives way a little, like the glass under it.
     c.BeginGroup(alpha, pressed ? 0.975f : 1 + 0.008f * glow, cx, cy);
@@ -779,7 +781,8 @@ void Notifications::PaintCard(Canvas& c, const Notice& n, D2D1_RECT_F r, int ind
     // Dismiss: a round button in the top-right corner, shown with the pointer on the card.
     D2D1_RECT_F close = D2D1::RectF(x + w - 44, y + 10, x + w - 16, y + 38);
     if (glow > 0.01f) {
-        c.Fill(close, 14, D2D1::ColorF(t.hover.r, t.hover.g, t.hover.b, (v.hover == closeId ? t.press.a * 1.6f : t.hover.a * 1.2f) * glow));
+        const float closeAlpha = std::lerp(t.hover.a * 1.2f, t.press.a * 1.6f, closeGlow);
+        c.Fill(close, 14, D2D1::ColorF(t.hover.r, t.hover.g, t.hover.b, closeAlpha * glow));
         c.Glyph(L"\uE711", close, 10, D2D1::ColorF(t.text.r, t.text.g, t.text.b, t.text.a * glow));
     }
     c.EndGroup();
@@ -937,7 +940,7 @@ void Notifications::Paint(Mode mode, Canvas& c)
         auto button = [&](const std::wstring& id, const std::wstring& text) {
             float bw = c.TextWidth(text, 12) + 28;
             D2D1_RECT_F b = D2D1::RectF(x - bw, pill.top + 6, x, pill.bottom - 6);
-            float g = Ease(v, c, id, v.hover == id, dt);
+            float g = Ease(v, c, id, v.hover == id);
             c.Fill(b, (b.bottom - b.top) / 2, Alpha(v.pressed == id ? t.press : t.hover, 0.45f + 0.55f * g));
             c.Text(text, b, 12, t.text, DWRITE_FONT_WEIGHT_NORMAL, 1);
             v.hits.push_back({b, id});

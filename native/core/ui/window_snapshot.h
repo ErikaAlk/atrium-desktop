@@ -38,10 +38,14 @@ WindowPicture PlaceholderPicture(const IconImage& icon, int width, int height, b
 // `picture` (a large one, no shadow) at most `largeMax` px either way.
 WindowPicture Smaller(const WindowPicture& picture, int largeMax);
 
+// 使用屏幕上已合成的访达颜色，保留图像原有的圆角透明度。
+bool CopyVisibleFinderColors(HWND window, RECT frame, WindowPicture& picture);
+
 class WindowSnapshots {
 public:
     // Results are announced with `message` posted to `notify`, then Take()n.
-    WindowSnapshots(HWND notify, UINT message);
+    enum class Source { Print, Compositor };
+    WindowSnapshots(HWND notify, UINT message, Source source = Source::Print);
     ~WindowSnapshots();
     WindowSnapshots(const WindowSnapshots&) = delete;
     WindowSnapshots& operator=(const WindowSnapshots&) = delete;
@@ -72,6 +76,7 @@ private:
     HWND notify_ = nullptr;
     UINT message_ = 0;
     bool stop_ = false;
+    Source source_;
     std::thread worker_;
 };
 

@@ -27,7 +27,7 @@ cbuffer GlassParams : register(b0)
     float PartCount;
     float Melt;        // width of the smooth union in px
     float PartMix;     // 0: the parts, 1: the rounded rectangle Shape (the parts' union has seams inside where they meet)
-    float Pad1;
+    float FlatFace;
     float4 Tail;        // Dock label pointer: tip x, base half width, height below Shape.w, overlap inside the body
     float4 Wave;        // Dock hover: centre x, support half width, upward height, unused (px)
     float4 FromArea;    // EdgeFrame::FromAreaMatrix: _11, _12, _21, _22
@@ -197,16 +197,34 @@ float Dist(float2 px, bool basic) { return ShapeDistance(px, false, basic); }
 
 float3 bg(float2 px, float lod) { return Bg.SampleLevel(Linear, (px + RoiOrigin) / RoiSize, lod).rgb; }
 
+// Cubic B-spline reconstruction grouped into two linear samples per axis.
+void cubicAxis(float pixel, out float2 locations, out float blend)
+{
+    float t = frac(pixel), u = 1 - t;
+    blend = (1 + 3*t + 3*t*t - 2*t*t*t) / 6;
+    locations = floor(pixel) + float2(-u*u*u / (6*(1-blend)), 1 + t*t*t / (6*blend)) + 0.5;
+}
+
+float3 cubicBackdrop(float2 uv, uint level)
+{
+    uint w, h, levels;
+    Bg.GetDimensions(level, w, h, levels);
+    float2 size = float2(w, h), pixel = uv * size - 0.5;
+    float2 x, y;
+    float tx, ty;
+    cubicAxis(pixel.x, x, tx);
+    cubicAxis(pixel.y, y, ty);
+    x /= size.x;
+    y /= size.y;
+    return lerp(lerp(Bg.SampleLevel(Linear, float2(x.x, y.x), level).rgb, Bg.SampleLevel(Linear, float2(x.y, y.x), level).rgb, tx),
+                lerp(Bg.SampleLevel(Linear, float2(x.x, y.y), level).rgb, Bg.SampleLevel(Linear, float2(x.y, y.y), level).rgb, tx), ty);
+}
+
 float3 blurred(float2 px)
 {
-    // A few taps at a coarse mip hide the mip's box filter structure.
-    float s = exp2(BlurLod) * 0.75;
-    float3 c = bg(px, BlurLod) * 0.4;
-    c += bg(px + float2(s, 0), BlurLod) * 0.15;
-    c += bg(px - float2(s, 0), BlurLod) * 0.15;
-    c += bg(px + float2(0, s), BlurLod) * 0.15;
-    c += bg(px - float2(0, s), BlurLod) * 0.15;
-    return c;
+    float2 uv = (px + RoiOrigin) / RoiSize;
+    float lod = clamp(BlurLod, 0, floor(log2(max(RoiSize.x, RoiSize.y))));
+    return lerp(cubicBackdrop(uv, (uint)floor(lod)), cubicBackdrop(uv, (uint)ceil(lod)), frac(lod));
 }
 
 float3 sharpBackdrop(float2 px, float2 off)
@@ -269,10 +287,16 @@ float4 PSImpl(VSOut i, bool basic)
     float3 col;
     if (BlurMix <= 0)
         col = sharpBackdrop(px, off);
-    else if (BlurMix >= 1)
-        col = blurred(px + off);
-    else
-        col = lerp(sharpBackdrop(px, off), blurred(px + off), BlurMix);
+    else {
+        float2 centre = px + off, spread = off * Dispersion;
+        col = blurred(centre);
+        if (any(spread != 0)) {
+            col.r = blurred(centre + spread).r;
+            col.b = blurred(centre - spread).b;
+        }
+        if (BlurMix < 1)
+            col = lerp(sharpBackdrop(px, off), col, BlurMix);
+    }
 
     // Vibrancy: content under the glass reads a little richer and brighter,
     // as on macOS, before the tint is mixed in.
@@ -287,16 +311,17 @@ float4 PSImpl(VSOut i, bool basic)
     float back = saturate(dot(n, -LightDir));
     float rimLine = 1 - smoothstep(0.0, 1.6, depth);
     float glow = saturate(1 - depth / (Edge * 1.6));
-    col += Highlight * rimLine * (0.22 + 0.78 * lit + 0.35 * back);
-    col += Highlight * glow * glow * lit * 0.16;
+    float faceLight = 1 - FlatFace;
+    float specular = rimLine * (0.22 + 0.78 * lit + 0.35 * back) + glow * glow * lit * 0.16 * faceLight;
+    col += (1 - saturate(col)) * Highlight * specular * lerp(0.32, 1, saturate(luma));
     float2 shapeA = toArea(Shape.xy), shapeB = toArea(Shape.zw);
     float shapeTop = min(shapeA.y, shapeB.y), shapeBottom = max(shapeA.y, shapeB.y);
     float sheen = saturate(1 - (px.y - shapeTop) / max(shapeBottom - shapeTop, 1));
-    col += Highlight * 0.045 * sheen * sheen;
+    col += Highlight * 0.045 * sheen * sheen * faceLight;
 
     // Depth: a very light shade in the band where the lens bends the most.
     float band = smoothstep(0.0, Edge * 0.5, depth) * (1 - smoothstep(Edge * 0.5, Edge * 1.3, depth));
-    col *= 1 - 0.05 * band * (1 - lit);
+    col *= 1 - 0.05 * band * (1 - lit) * faceLight;
     col += ring * 0.10 * (0.4 + Highlight);
 
     float4 glass = float4(saturate(col) * cov, cov) * keep;

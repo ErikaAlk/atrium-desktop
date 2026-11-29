@@ -83,8 +83,6 @@
             <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
             <CornerRadius x:Key="ControlCornerRadius">17</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">24</CornerRadius>
-            <!-- ============ Scroll bars: a 1 DIP hairline that shows while scrolling ============
-                 The thumb's hit area stays 10 DIP wide; only its drawing is thin. -->
             <Style TargetType="ScrollBar">
                 <Setter Property="MinWidth" Value="10" />
                 <Setter Property="MinHeight" Value="10" />
@@ -99,8 +97,8 @@
                                     </ControlTemplate>
                                     <ControlTemplate x:Key="VLine" TargetType="Thumb">
                                         <Grid Background="Transparent">
-                                            <Rectangle x:Name="Line" Width="1" HorizontalAlignment="Right" Margin="0,2,3,2"
-                                                       RadiusX="0.5" RadiusY="0.5" Fill="{ThemeResource InkTertiaryBrush}" />
+                                            <Rectangle x:Name="Line" Width="4" HorizontalAlignment="Right" Margin="0,2,3,2"
+                                                       RadiusX="2" RadiusY="2" Fill="{ThemeResource InkTertiaryBrush}" />
                                             <VisualStateManager.VisualStateGroups>
                                                 <VisualStateGroup x:Name="CommonStates">
                                                     <VisualState x:Name="Normal" />

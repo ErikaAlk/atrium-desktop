@@ -11,9 +11,13 @@ set(shader_out ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${shader_out})
 set(shader_headers)
 function(atrium_shader source profile entry variable header)
+    if(source STREQUAL "glass.hlsl" AND profile STREQUAL "ps_5_0")
+        # Preserve floating-point evaluation order in the glass reconstruction.
+        set(shader_math /Gis)
+    endif()
     add_custom_command(
         OUTPUT ${shader_out}/${header}
-        COMMAND ${ATRIUM_FXC} /nologo /O3 /WX /T ${profile} /E ${entry} /Vn ${variable} /Fh ${shader_out}/${header} ${shader_dir}/${source}
+        COMMAND ${ATRIUM_FXC} /nologo /O3 /WX ${shader_math} /T ${profile} /E ${entry} /Vn ${variable} /Fh ${shader_out}/${header} ${shader_dir}/${source}
         DEPENDS ${shader_dir}/${source}
         COMMENT "fxc ${source} ${entry}"
         VERBATIM)
@@ -24,7 +28,9 @@ atrium_shader(glass.hlsl ps_5_0 PS g_GlassPS glass_ps.h)
 atrium_shader(glass.hlsl ps_5_0 PSBasic g_GlassBasicPS glass_basic_ps.h)
 atrium_shader(compare.hlsl cs_5_0 CS g_CompareCS compare_cs.h)
 atrium_shader(backdrop_edge.hlsl ps_5_0 PS g_BackdropEdgePS backdrop_edge_ps.h)
+atrium_shader(backdrop_reduce.hlsl ps_5_0 PS g_BackdropReducePS backdrop_reduce_ps.h)
 add_custom_target(atrium_shaders DEPENDS ${shader_headers})
+set_property(SOURCE render/glass_renderer.cpp APPEND PROPERTY OBJECT_DEPENDS "${shader_headers}")
 
 add_library(atrium_core_lib STATIC
     app_menus.cpp
@@ -145,7 +151,7 @@ endif()
 target_link_libraries(atrium_core_lib PUBLIC
     windowsapp d3d11 dxgi dxguid dcomp d2d1 dwrite shcore user32 gdi32 shell32 ole32
     dwmapi version propsys shlwapi oleaut32 uuid imm32 powrprof wlanapi windowscodecs winhttp setupapi taskschd
-    iphlpapi advapi32 comctl32 icu wbemuuid secur32 winsqlite3)
+    iphlpapi advapi32 comctl32 icu wbemuuid secur32 winsqlite3 OneCoreUAP)
 
 add_executable(atrium_core WIN32 main.cpp core.rc core.manifest)
 # build/win-x64/<Config>/Atrium.exe

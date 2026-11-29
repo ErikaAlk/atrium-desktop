@@ -125,7 +125,7 @@ struct App {
     bool imeOn = true;                     // the "show the input language" setting, as last applied
     bool imeBubble = true;                 // imeBubble, as last applied
     HANDLE guard = nullptr; // the guard process (EnsureGuard)
-    bool winKeyStart = false, winNumbers = false; // what it watches
+    bool winKeyStart = false, winNumbers = false, winFinder = false;
     bool widgetsOn = false;
     std::wstring desktopDisplay; // effective setting, also available during display broadcasts
     Settings displaySettings;
@@ -377,14 +377,9 @@ void SetWidgetsModule(bool on)
     g_app.server->Modify([on](Settings& s) { s.widgets = on; });
 }
 
-// Stage Manager from the bar (its menu, the control centre); the widgets go to the other side.
 void SetStageManager(bool on)
 {
-    g_app.server->Modify([on](Settings& s) {
-        s.stageManager = on;
-        if (on)
-            s.widgetsOnRight = !s.stageOnRight;
-    });
+    g_app.server->Modify([on](Settings& s) { s.stageManager = on; });
 }
 
 AppMenuEnv MenuEnv()
@@ -521,7 +516,7 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
 {
     const HMONITOR desktop = ResolveDisplay(ConnectedDisplays(), s.desktopDisplay);
     g_app.widgets->SetMonitor(desktop);
-    g_app.widgets->SetOnRight(s.stageManager ? !s.stageOnRight : s.widgetsOnRight);
+    g_app.widgets->SetOnRight(s.widgetsOnRight);
     g_app.stage->SetMonitor(desktop);
     g_app.stage->SetOnRight(s.stageOnRight);
     g_app.stage->SetAutoHide(s.stageAutoHide);
@@ -533,6 +528,7 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
     g_app.stage->SetAvoid(s.stageAvoid);
     g_app.stage->SetEnabled(s.stageManager);
     g_app.genie->SetEnabled(s.genieMinimize && s.bar);
+    g_app.genie->UpdateTasks(BarItems());
     g_app.preview->SetPeek(s.windowPeek);
     g_app.control->SetStage(s.stageManager, s.stageOnRight);
     g_app.control->SetModules(s.controlModules);
@@ -543,10 +539,13 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
     g_app.widgetsOn = s.widgets;
 
     const bool keyStart = s.bar && s.winKeyStart && !LowIntegrity(), keyNumbers = s.bar && s.winNumbers && !LowIntegrity();
-    if (keyStart != g_app.winKeyStart || keyNumbers != g_app.winNumbers || bool(g_app.winKey) != (keyStart || keyNumbers)) {
+    const bool keyFinder = s.finder && !LowIntegrity();
+    if (keyStart != g_app.winKeyStart || keyNumbers != g_app.winNumbers || keyFinder != g_app.winFinder ||
+        bool(g_app.winKey) != (keyStart || keyNumbers || keyFinder)) {
         g_app.winKey.reset();
-        if (keyStart || keyNumbers)
-            g_app.winKey = std::make_unique<WinKey>(g_app.host, WM_WIN_KEY, keyStart, keyNumbers);
+        if (keyStart || keyNumbers || keyFinder)
+            g_app.winKey = std::make_unique<WinKey>(g_app.host, WM_WIN_KEY, keyStart, keyNumbers, keyFinder);
+        g_app.winFinder = keyFinder;
         g_app.winKeyStart = keyStart;
         g_app.winNumbers = keyNumbers;
     }
@@ -833,6 +832,14 @@ void HandleTrayCallback(WPARAM w, LPARAM l)
 
 void HandleWinKeyMessage(WPARAM w)
 {
+    if (w == 11) {
+        PWSTR profile = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &profile))) {
+            ShellExecuteW(nullptr, nullptr, profile, nullptr, nullptr, SW_SHOWNORMAL);
+            CoTaskMemFree(profile);
+        }
+        return;
+    }
     Bar* bar = WinKeyBar();
     if (!bar)
         return;
@@ -1275,6 +1282,8 @@ void OnTasksChanged()
     const auto items = BarItems();
     const double t2 = ClockMs();
     ForBars([&](Bar& bar) { bar.SetItems(items); });
+    if (g_app.genie)
+        g_app.genie->UpdateTasks(items);
     if (g_app.preview)
         g_app.preview->Refresh(ActiveBar().Items());
     const double t3 = ClockMs();

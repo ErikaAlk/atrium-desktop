@@ -79,23 +79,15 @@ std::wstring LayoutPath()
 
 std::wstring ClampText(std::wstring s, size_t max) { return s.size() <= max ? s : s.substr(0, max - (max && IS_HIGH_SURROGATE(s[max - 1]) ? 1 : 0)); }
 
-// The first city of the local time zone's name: "(UTC+08:00) 北京，重庆，…" -> "北京".
+// Use the first representative city for the Windows zone in the clock gallery.
 std::wstring LocalCity()
 {
     DYNAMIC_TIME_ZONE_INFORMATION tz{};
-    if (GetDynamicTimeZoneInformation(&tz) == TIME_ZONE_ID_INVALID)
-        return {};
-    std::wstring key = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Time Zones\\" + std::wstring(tz.TimeZoneKeyName);
-    wchar_t display[256] = {};
-    DWORD size = sizeof(display);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"Display", RRF_RT_REG_SZ, nullptr, display, &size) != ERROR_SUCCESS)
-        return {};
-    std::wstring d = display;
-    size_t open = d.find(L") ");
-    if (open != std::wstring::npos)
-        d = d.substr(open + 2);
-    size_t end = d.find_first_of(L"，,");
-    return CanonicalCity(end == std::wstring::npos ? d : d.substr(0, end));
+    if (GetDynamicTimeZoneInformation(&tz) != TIME_ZONE_ID_INVALID)
+        for (const WorldCity& city : WorldCities())
+            if (wcscmp(city.zone, tz.TimeZoneKeyName) == 0)
+                return city.name;
+    return L"Local";
 }
 
 std::wstring PicturesFolder()
@@ -1442,9 +1434,10 @@ void DesktopWidgets::PickCity(Widget& w, POINT at)
     for (size_t i = 0; i < cities.size(); ++i)
         slots.push_back({Tr(cities[i].c_str()), int(i) + 1});
     Widget* target = &w;
-    menu->Open(std::move(slots), at, MenuPlace::Below, [this, target, at, cities](int slot) {
+    menu->Open(std::move(slots), at, MenuPlace::Below, [this, target, at](int slot) {
         if (slot <= 0 || !Has(target))
             return;
+        const auto cities = WidgetCities(target->kind, target->content.cities);
         std::vector<MenuEntry> list{{TrFormat(L"Change “%s” to", Tr(cities[size_t(slot - 1)].c_str())), 0, false, false, true}};
         const auto& all = WorldCities();
         for (size_t i = 0; i < all.size(); ++i)
@@ -1454,6 +1447,8 @@ void DesktopWidgets::PickCity(Widget& w, POINT at)
                 return;
             Widget& w = *target;
             std::vector<std::wstring> chosen = cities;
+            if (chosen.size() < w.content.cities.size())
+                chosen.insert(chosen.end(), w.content.cities.begin() + chosen.size(), w.content.cities.end());
             chosen[size_t(slot - 1)] = WorldCities()[size_t(pick - 1)].name;
             w.content.cities = std::move(chosen);
             Save();
@@ -1461,6 +1456,21 @@ void DesktopWidgets::PickCity(Widget& w, POINT at)
             Log(L"widgets: a world clock shows %s", w.content.cities[size_t(slot - 1)].c_str());
         });
     });
+    if (w.kind == WidgetKind::Digital)
+        menu->EnableReorder([this, target](int from, int to) {
+            if (!Has(target))
+                return;
+            auto cities = WidgetCities(target->kind, target->content.cities);
+            const int step = from < to ? 1 : -1;
+            for (int i = from - 1; i != to - 1; i += step)
+                std::swap(cities[i], cities[i + step]);
+            auto& saved = target->content.cities;
+            if (saved.size() < cities.size())
+                saved.resize(cities.size());
+            std::move(cities.begin(), cities.end(), saved.begin());
+            Save();
+            target->surface->Invalidate();
+        });
 }
 
 void DesktopWidgets::Menu(Widget& w)
@@ -1468,12 +1478,18 @@ void DesktopWidgets::Menu(Widget& w)
     if (!menu)
         return;
     constexpr int kSmall = 1, kMedium = 2, kLarge = 3, kRemove = 4, kFolder = 5, kNextPhoto = 6, kClearDone = 7, kAdd = 8, kCities = 9;
+    constexpr int kAnalog = 10, kDigital = 11;
     std::vector<MenuEntry> entries;
     auto size = [&](int id, WidgetSize s, const wchar_t* label) { entries.push_back({label, id, w.size == s, !WidgetSupports(w.kind, s)}); };
     size(kSmall, WidgetSize::Small, Tr(L"Small"));
     size(kMedium, WidgetSize::Medium, Tr(L"Medium"));
     size(kLarge, WidgetSize::Large, Tr(L"Large"));
     entries.push_back({});
+    if (w.kind == WidgetKind::Clock || w.kind == WidgetKind::Digital) {
+        entries.push_back({Tr(L"Analog clock"), kAnalog, w.kind == WidgetKind::Clock});
+        entries.push_back({Tr(L"Digital clock"), kDigital, w.kind == WidgetKind::Digital});
+        entries.push_back({});
+    }
     if (w.kind == WidgetKind::Photos) {
         entries.push_back({Tr(L"Choose a photo folder…"), kFolder});
         entries.push_back({Tr(L"Next photo"), kNextPhoto});
@@ -1508,6 +1524,16 @@ void DesktopWidgets::Menu(Widget& w)
         case kLarge: Resize(w, cmd == kSmall ? WidgetSize::Small : cmd == kMedium ? WidgetSize::Medium : WidgetSize::Large); break;
         case kFolder: PickFolder(w); break;
         case kCities: PickCity(w, p); break;
+        case kAnalog:
+        case kDigital: {
+            const auto kind = cmd == kAnalog ? WidgetKind::Clock : WidgetKind::Digital;
+            if (w.kind != kind) {
+                w.kind = kind;
+                Save();
+                w.surface->Invalidate();
+            }
+            break;
+        }
         case kNextPhoto: LoadPhoto(w, true); break;
         case kClearDone:
             EndEdit(w);

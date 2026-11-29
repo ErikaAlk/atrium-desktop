@@ -43,7 +43,7 @@ public:
 
 class MonitorCapture : public BackdropSource {
 public:
-    MonitorCapture(Gpu gpu, HMONITOR monitor, HANDLE frameEvent);
+    MonitorCapture(Gpu gpu, HMONITOR monitor, HANDLE frameEvent, HWND excludedWindow = nullptr);
     ~MonitorCapture() override;
     MonitorCapture(const MonitorCapture&) = delete;
     MonitorCapture& operator=(const MonitorCapture&) = delete;
@@ -60,6 +60,7 @@ private:
 
     Gpu gpu_;
     HMONITOR monitor_ = nullptr;
+    HWND excludedWindow_ = nullptr;
     HANDLE frameEvent_ = nullptr;
     bool paused_ = false;
     bool lost_ = false;
@@ -124,6 +125,7 @@ bool PreferPowerSavingGpu();
 // backdrop); out of every other capture too unless `visible`. In remote-control
 // mode out of none: the glass shows the wallpaper and nothing reads the screen.
 void SetCaptureExclusion(HWND hwnd, bool visible);
+void ClearCaptureExclusion(HWND hwnd);
 
 // Remote-control mode (setting remoteVisible): remote-control apps capture the
 // screen with Desktop Duplication, which must then see Atrium too.

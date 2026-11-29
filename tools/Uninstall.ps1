@@ -283,6 +283,11 @@ try {
         Remove-ItemProperty -LiteralPath $runKey -Name Atrium
     }
 
+    $finder = Join-Path $installRoot 'Finder\AtriumFinder.exe'
+    if ($filesToDelete.Contains($finder)) {
+        $restore = Start-Process -FilePath $finder -ArgumentList '--restore-default' -WindowStyle Hidden -Wait -PassThru
+        if ($restore.ExitCode) { throw "无法还原访达的文件夹关联（$($restore.ExitCode)）。" }
+    }
     foreach ($file in $filesToDelete) {
         Remove-PackageFile $file
     }

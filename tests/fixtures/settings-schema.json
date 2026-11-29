@@ -94,6 +94,7 @@
     "imeStatus": {"type": "bool", "default": true},
     "imeBubble": {"type": "bool", "default": true},
     "hideTaskbar": {"type": "bool", "default": true},
+    "finder": {"type": "bool", "default": false},
     "genieMinimize": {"type": "bool", "default": false},
     "windowPeek": {"type": "bool", "default": true},
     "barReserve": {"type": "bool", "default": true},

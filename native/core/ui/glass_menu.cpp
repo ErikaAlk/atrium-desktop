@@ -57,6 +57,8 @@ void GlassMenu::Open(std::vector<MenuEntry> entries, POINT at, MenuPlace place, 
         if (!entries_[i].icon.Empty())
             surface_.ForgetImage(L"menu|" + std::to_wstring(i));
     entries_ = std::move(entries);
+    reorder_ = nullptr;
+    dragging_ = false;
     rows_.assign(entries_.size(), D2D1::RectF(0, 0, 0, 0));
     scroll_ = 0;
     onPick_ = std::move(onPick);
@@ -107,6 +109,8 @@ void GlassMenu::Close()
 {
     if (!surface_.Visible())
         return;
+    if (GetCapture() == surface_.Hwnd())
+        ReleaseCapture();
     surface_.Hide();
     auto closed = std::move(onClosed_);
     onClosed_ = nullptr;
@@ -175,7 +179,15 @@ void GlassMenu::Paint(Canvas& c)
             c.Image(L"menu|" + std::to_wstring(i), e.icon, D2D1::RectF(row.left + 10, cy - 8, row.left + 26, cy + 8), e.disabled ? 0.45f : 1);
         else if (e.checked)
             c.Glyph(L"\uE73E", D2D1::RectF(row.left + 8, cy - 9, row.left + 26, cy + 9), 12, ink);
-        c.Text(e.text, D2D1::RectF(textLeft, row.top, row.right - 12, row.bottom), kTextPx, ink);
+        if (reorder_) {
+            for (int offset : {-3, 0, 3})
+                c.Line(row.right - 21, cy + offset, row.right - 10, cy + offset, t.subtext);
+            if (dragging_ && int(i) == hover_ && hover_ != pressed_) {
+                float lineY = hover_ < pressed_ ? row.top : row.bottom;
+                c.Line(row.left + 8, lineY, row.right - 8, lineY, t.accent, 2);
+            }
+        }
+        c.Text(e.text, D2D1::RectF(textLeft, row.top, row.right - (reorder_ ? 30 : 12), row.bottom), kTextPx, ink);
     }
     c.Unclip();
 }
@@ -231,6 +243,11 @@ bool GlassMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
             tracking_ = TrackMouseEvent(&tme) != FALSE;
         }
         int h = RowAt(pt);
+        if (reorder_ && pressed_ >= 0 && (w & MK_LBUTTON) && !dragging_ &&
+            (std::abs(pt.y - pressPoint_.y) >= GetSystemMetrics(SM_CYDRAG) || std::abs(pt.x - pressPoint_.x) >= GetSystemMetrics(SM_CXDRAG))) {
+            dragging_ = true;
+            surface_.Invalidate();
+        }
         if (h != hover_) {
             hover_ = h;
             surface_.Invalidate();
@@ -239,24 +256,47 @@ bool GlassMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
     }
     case WM_MOUSELEAVE:
         tracking_ = false;
+        if (reorder_ && GetCapture() == surface_.Hwnd())
+            return true;
         hover_ = pressed_ = -1;
         surface_.Invalidate();
         return true;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
         pressed_ = RowAt(pt);
+        if (m == WM_LBUTTONDOWN && reorder_ && pressed_ >= 0) {
+            pressPoint_ = pt;
+            SetCapture(surface_.Hwnd());
+        }
         surface_.Invalidate();
         return true;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP: {
         int h = RowAt(pt);
         bool same = h >= 0 && h == pressed_;
+        const int from = pressed_;
+        const bool reorder = dragging_ && m == WM_LBUTTONUP;
+        dragging_ = false;
         pressed_ = -1;
+        if (GetCapture() == surface_.Hwnd())
+            ReleaseCapture();
         surface_.Invalidate();
-        if (same)
+        if (reorder && from >= 0 && h >= 0 && from != h) {
+            reorder_(entries_[from].id, entries_[h].id);
+            const int step = h > from ? 1 : -1;
+            for (int i = from; i != h; i += step)
+                std::swap(entries_[i].text, entries_[i + step].text);
+        } else if (!reorder && same)
             Pick(h);
         return true;
     }
+    case WM_CAPTURECHANGED:
+        if (reorder_) {
+            dragging_ = false;
+            pressed_ = -1;
+            surface_.Invalidate();
+        }
+        return false;
     case WM_MOUSEWHEEL:
         scroll_ -= float(GET_WHEEL_DELTA_WPARAM(w)) / WHEEL_DELTA * kRowH * 3;
         surface_.Invalidate();

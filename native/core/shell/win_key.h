@@ -29,7 +29,7 @@ struct WinKeyState {
 
 // Pure state-machine step for WinKey::OnKey. `winAsyncDown` is queried only when `s.held && s.passed` (swallowed keys never set GetAsyncKeyState).
 inline WinKeyAction StepWinKey(WinKeyState& s, DWORD vk, DWORD scan, bool extended, bool down, ULONGLONG nowMs, bool winAsyncDown, bool elevated, bool modified,
-                               bool alone, bool numbers)
+                               bool alone, bool numbers, bool finder = false)
 {
     const bool win = vk == VK_LWIN || vk == VK_RWIN;
     if (s.held && s.passed && (vk != s.key || down) && !winAsyncDown)
@@ -66,10 +66,10 @@ inline WinKeyAction StepWinKey(WinKeyState& s, DWORD vk, DWORD scan, bool extend
     }
     if (!down || !s.held || s.passed)
         return {};
-    if (vk >= '0' && vk <= '9' && numbers && !modified) {
+    if (!modified && ((vk >= '0' && vk <= '9' && numbers) || (vk == 'E' && finder))) {
         s.used = true;
         s.digit = vk;
-        return {.swallow = true, .notify = true, .notifyParam = vk == '0' ? 10 : vk - '0'};
+        return {.swallow = true, .notify = true, .notifyParam = vk == 'E' ? 11 : vk == '0' ? 10 : vk - '0'};
     }
     s.passed = true;
     return {.swallow = true, .replayCombo = true, .winVk = s.key, .winScan = s.scan, .winExtended = s.extended};
@@ -79,7 +79,7 @@ class WinKey {
 public:
     // Posts `msg` to `notify`: wParam 0 when the Windows key was pressed alone
     // (if `alone`), 1..10 for Win + 1..9, 0 (if `numbers`).
-    WinKey(HWND notify, UINT msg, bool alone, bool numbers);
+    WinKey(HWND notify, UINT msg, bool alone, bool numbers, bool finder = false);
     ~WinKey();
     WinKey(const WinKey&) = delete;
     WinKey& operator=(const WinKey&) = delete;
@@ -88,7 +88,7 @@ private:
     static bool OnKey(void* context, DWORD vk, DWORD scan, bool extended, bool down, bool injected, ULONG_PTR extraInfo);
     HWND notify_;
     UINT msg_;
-    bool alone_, numbers_;
+    bool alone_, numbers_, finder_;
     WinKeyState state_;
     int keyToken_ = 0; // the shared hook's registration
 };

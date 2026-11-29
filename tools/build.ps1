@@ -88,6 +88,7 @@ try {
 
     $exe = if ($Ninja) { Join-Path $buildDirectory 'Atrium.exe' } else { Join-Path "$buildDirectory/$Configuration" 'Atrium.exe' }
     Copy-Item $exe $dist
+    & (Join-Path $PSScriptRoot 'package-finder.ps1') -Executable (Join-Path (Split-Path $exe) 'AtriumFinder.exe') -Destination $dist
     if ($Development) {
         Set-Content -LiteralPath (Join-Path $dist 'development.txt') -Value 'Development distribution: does not register or change Windows startup.'
     }

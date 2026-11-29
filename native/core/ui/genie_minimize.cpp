@@ -3,6 +3,8 @@
 #include "clock.h"
 #include "log.h"
 #include "shell/games.h"
+#include "shell/task_model.h"
+#include "ui/finder_minimize_message.h"
 
 #include <dwmapi.h>
 
@@ -13,14 +15,26 @@
 
 namespace atrium {
 
+struct GenieThumbnails {
+    std::vector<HTHUMBNAIL> rows;
+    SIZE size{};
+    ~GenieThumbnails()
+    {
+        for (HTHUMBNAIL row : rows)
+            DwmUnregisterThumbnail(row);
+    }
+};
+
 namespace {
 
 constexpr UINT WM_GENIE_PICTURE = WM_APP + 0x5E, WM_GENIE_RESTORE = WM_APP + 0x5F;
 constexpr UINT_PTR kWatchTimer = 0x4751, kIdleTimer = 0x4752, kFreshTimer = 0x4753;
+constexpr UINT_PTR kButtonTimer = 0x4754;
 constexpr UINT kWatchMs = 300;
-constexpr ULONGLONG kDrawnMs = 700;      // a window this long in front has drawn itself
+constexpr ULONGLONG kRetryMs = 500;
+constexpr size_t kBackgroundPictures = 8;
 constexpr ULONGLONG kNearMs = 1500;      // the picture's age while the pointer is near the caption buttons
-constexpr ULONGLONG kFarMs = 20000;      // elsewhere: PrintWindow makes the app draw itself whole
+constexpr ULONGLONG kFarMs = 20000;      // 指针远离标题栏时降低刷新频率
 constexpr int kLargeMax = 1600;          // the picture, at most this many px either way
 constexpr UINT kIdleMs = 4000;          // the layer stays this long after it was last wanted
 constexpr UINT kFreshMs = 180;           // the bar's minimize waits at most this long for a fresh picture
@@ -29,12 +43,6 @@ constexpr double kHoldMs = 90, kDissolveMs = 160; // out of the icon: the pictur
 constexpr int kRows = 64;                // the picture poured as this many slices
 
 GenieMinimize* g_genie = nullptr; // the one effect, for its hook
-
-void CALLBACK OnMinimizeStart(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWORD, DWORD)
-{
-    if (object == OBJID_WINDOW && g_genie)
-        g_genie->Minimizing(h);
-}
 
 void Transitions(HWND h, bool on)
 {
@@ -50,18 +58,11 @@ RECT Frame(HWND h)
     return r;
 }
 
-RECT MonitorRect(const RECT& r)
-{
-    MONITORINFO mi{sizeof(mi)};
-    GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
-    return mi.rcMonitor;
-}
-
-// A window worth the effect: a visible, top-level, captioned one that minimizes.
+// Dock 成员身份由调用者确认，自绘标题栏的应用同样能最小化。
 bool Minimizable(HWND h)
 {
     const LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
-    return h && IsWindowVisible(h) && !IsIconic(h) && (style & WS_MINIMIZEBOX) && (style & WS_CAPTION) == WS_CAPTION && !GetWindow(h, GW_OWNER);
+    return h && IsWindowVisible(h) && !IsIconic(h) && !(style & WS_CHILD);
 }
 
 float SmoothStep(float a, float b, float x)
@@ -76,19 +77,48 @@ float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
 GenieMinimize::GenieMinimize(HINSTANCE instance, std::function<std::optional<RECT>(HWND)> target, std::function<bool(HWND)> skip)
     : surface_(instance, L"Atrium Genie", false, 0, false, true),
-      snapshots_(surface_.Hwnd(), WM_GENIE_PICTURE),
+      snapshots_(surface_.Hwnd(), WM_GENIE_PICTURE, WindowSnapshots::Source::Compositor),
       target_(std::move(target)),
       skip_(std::move(skip))
 {
     surface_.SetGlassless(true);
     surface_.SetRegionNone(); // over everything and out of the way until something pours
     surface_.paint = [this](Canvas& c) { Paint(c); };
-    surface_.message = [this](UINT m, WPARAM w, LPARAM, LRESULT&) {
-        if (m == WM_TIMER && w == kWatchTimer) {
+    surface_.message = [this](UINT m, WPARAM w, LPARAM l, LRESULT&) {
+        if (m == FinderWillMinimizeMessage()) {
+            const HWND window = reinterpret_cast<HWND>(w);
+            if (enabled_ && window && window == held_ && window == GetForegroundWindow())
+                PresentBeforeMinimize(window);
+            return true;
+        }
+        if (m == WM_INPUT && enabled_ && held_) {
+            RAWINPUT input{};
+            UINT size = sizeof(input);
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == sizeof(input) &&
+                input.header.dwType == RIM_TYPEMOUSE) {
+                const USHORT buttons = input.data.mouse.usButtonFlags;
+                if (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) {
+                    POINT pt{};
+                    GetCursorPos(&pt);
+                    const RECT r = Frame(held_);
+                    const int edge = MulDiv(200, GetDpiForWindow(held_), 96);
+                    if (GetForegroundWindow() == held_ && PtInRect(&r, pt) && pt.y - r.top < edge / 3 &&
+                        (pt.x - r.left < edge || r.right - pt.x < edge)) {
+                        Prepare(held_);
+                    }
+                }
+                if ((buttons & RI_MOUSE_LEFT_BUTTON_UP) && prepared_)
+                    SetTimer(surface_.Hwnd(), kButtonTimer, 100, nullptr);
+            }
+            return false;
+        }
+        if (m == WM_TIMER && w == kButtonTimer) {
+            DiscardPrepared();
+        } else if (m == WM_TIMER && w == kWatchTimer) {
             Watch();
         } else if (m == WM_TIMER && w == kIdleTimer) {
             KillTimer(surface_.Hwnd(), kIdleTimer);
-            if (flights_.empty())
+            if (flights_.empty() && !prepared_)
                 surface_.Hide(false); // idle for a while: its buffers go
         } else if (m == WM_TIMER && w == kFreshTimer) {
             RunPending();
@@ -100,6 +130,8 @@ GenieMinimize::GenieMinimize(HINSTANCE instance, std::function<std::optional<REC
                     pictures_[r.window].large = std::make_shared<const WindowPicture>(std::move(r.large));
                     if (r.window == pending_)
                         RunPending();
+                    else if (r.window == front_ && Minimizable(r.window) && target_(r.window) && !(skip_ && skip_(r.window)))
+                        Hold(r.window);
                 }
         } else {
             return false;
@@ -116,16 +148,26 @@ GenieMinimize::~GenieMinimize()
 
 void GenieMinimize::Shutdown()
 {
+    DiscardPrepared();
     if (g_genie == this)
         g_genie = nullptr;
     if (hook_)
         UnhookWinEvent(hook_);
+    if (foregroundHook_)
+        UnhookWinEvent(foregroundHook_);
+    foregroundHook_ = nullptr;
     hook_ = nullptr;
     KillTimer(surface_.Hwnd(), kWatchTimer);
     KillTimer(surface_.Hwnd(), kIdleTimer);
     RunPending();
+    for (HWND h : armed_)
+        if (IsWindow(h) && !(skip_ && skip_(h)))
+            Transitions(h, true);
+    armed_.clear();
     Release(held_, !(skip_ && skip_(held_)));
-    for (const Flight& f : flights_) {
+    for (Flight& f : flights_) {
+        if (f.restore && IsWindow(f.window))
+            std::exchange(f.restore, nullptr)();
         surface_.ForgetImage(f.key);
         if (f.window && f.window != held_ && !(skip_ && skip_(f.window)) && IsWindow(f.window))
             Transitions(f.window, true);
@@ -142,11 +184,23 @@ void GenieMinimize::SetEnabled(bool on)
     if (on == enabled_)
         return;
     enabled_ = on;
+    RAWINPUTDEVICE mouse{1, 2, DWORD(on ? RIDEV_INPUTSINK : RIDEV_REMOVE), on ? surface_.Hwnd() : nullptr};
+    RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
     if (on) {
         g_genie = this;
-        hook_ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr, OnMinimizeStart, 0, 0,
+        hook_ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr,
+                                [](HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWORD, DWORD) {
+                                    if (object == OBJID_WINDOW && g_genie)
+                                        g_genie->Minimizing(h);
+                                }, 0, 0,
                                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        foregroundHook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                          [](HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+                                              if (g_genie)
+                                                  g_genie->Watch();
+                                          }, 0, 0, WINEVENT_OUTOFCONTEXT);
         SetTimer(surface_.Hwnd(), kWatchTimer, kWatchMs, nullptr);
+        Watch();
     } else {
         Shutdown();
     }
@@ -156,10 +210,29 @@ void GenieMinimize::SetEnabled(bool on)
 void GenieMinimize::Release(HWND window, bool restoreTransitions)
 {
     if (window && window == held_) {
-        if (restoreTransitions && IsWindow(window))
+        if (restoreTransitions && !armed_.contains(window) && IsWindow(window))
             Transitions(window, true);
         held_ = nullptr;
     }
+}
+
+void GenieMinimize::UpdateTasks(const std::vector<TaskItem>& items)
+{
+    if (!enabled_)
+        return;
+    std::unordered_set<HWND> next;
+    for (const TaskItem& item : items)
+        for (HWND h : item.windows) {
+            if (!Minimizable(h) || (skip_ && skip_(h)) || !target_(h) || IsGameWindow(h))
+                continue;
+            next.insert(h);
+            if (!armed_.contains(h))
+                Transitions(h, false);
+        }
+    for (HWND h : armed_)
+        if (!next.contains(h) && IsWindow(h) && !(skip_ && skip_(h)))
+            Transitions(h, true);
+    armed_ = std::move(next);
 }
 
 void GenieMinimize::Hold(HWND window)
@@ -171,24 +244,46 @@ void GenieMinimize::Hold(HWND window)
     held_ = window;
 }
 
-RECT GenieMinimize::FlightBounds(const RECT& fallback) const
+void GenieMinimize::DiscardPrepared()
+{
+    KillTimer(surface_.Hwnd(), kButtonTimer);
+    if (!prepared_)
+        return;
+    surface_.SetRegionNone();
+    surface_.ForgetImage(prepared_->key);
+    prepared_.reset();
+    SetTimer(surface_.Hwnd(), kIdleTimer, kIdleMs, nullptr);
+}
+
+void GenieMinimize::Prepare(HWND window)
+{
+    if (!flights_.empty() || prepared_)
+        return;
+    auto it = pictures_.find(window);
+    const auto icon = target_(window);
+    if (it == pictures_.end() || !it->second.large || !icon)
+        return;
+    Flight f;
+    f.window = window;
+    f.from = Frame(window);
+    f.to = *icon;
+    f.picture = it->second.large;
+    f.key = L"genie|" + std::to_wstring(++flightGen_);
+    prepared_ = std::move(f);
+    RECT bounds{};
+    UnionRect(&bounds, &prepared_->from, &prepared_->to);
+    // 预绘制首帧时保持空裁剪区域，避免透明窗口把动画图像当作模糊背景。
+    surface_.SetRegionNone();
+    surface_.Show(bounds, false, POINT{bounds.left, bounds.top}, false, window);
+}
+
+void GenieMinimize::PlaceFlights()
 {
     RECT bounds{};
     for (const Flight& g : flights_) {
-        const RECT a = MonitorRect(g.from), b = MonitorRect(g.to);
-        RECT both{};
-        UnionRect(&both, &a, &b);
-        if (IsRectEmpty(&bounds))
-            bounds = both;
-        else
-            UnionRect(&bounds, &bounds, &both);
+        UnionRect(&bounds, &bounds, &g.from);
+        UnionRect(&bounds, &bounds, &g.to);
     }
-    return IsRectEmpty(&bounds) ? MonitorRect(fallback) : bounds;
-}
-
-void GenieMinimize::Arm(const RECT& frame)
-{
-    const RECT bounds = FlightBounds(frame);
     if (!surface_.Visible()) {
         surface_.Show(bounds, false, POINT{bounds.left, bounds.top}, false);
     } else {
@@ -199,50 +294,94 @@ void GenieMinimize::Arm(const RECT& frame)
     SetTimer(surface_.Hwnd(), kIdleTimer, kIdleMs, nullptr);
 }
 
+void GenieMinimize::PresentBeforeMinimize(HWND window)
+{
+    Prepare(window);
+    if (!prepared_ || prepared_->window != window)
+        return;
+    KillTimer(surface_.Hwnd(), kButtonTimer);
+    const RECT frame = prepared_->from;
+    wchar_t name[64]{};
+    GetClassNameW(window, name, int(std::size(name)));
+    if (!wcscmp(name, L"AtriumFinderWindow")) {
+        auto visible = std::make_shared<WindowPicture>(*prepared_->picture);
+        if (CopyVisibleFinderColors(window, frame, *visible)) {
+            prepared_->picture = visible;
+            pictures_[window].large = std::move(visible);
+            surface_.ForgetImage(prepared_->key);
+        }
+    }
+    const RECT origin = surface_.Rect();
+    const float scale = surface_.Scale();
+    SetWindowPos(surface_.Hwnd(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    surface_.SetRegion(D2D1::RectF((frame.left-origin.left)/scale, (frame.top-origin.top)/scale,
+                                   (frame.right-origin.left)/scale, (frame.bottom-origin.top)/scale));
+    surface_.Invalidate();
+    DwmFlush();
+    SetTimer(surface_.Hwnd(), kButtonTimer, 300, nullptr);
+}
+
 // The window in front: its picture kept fresh, and its own minimize animation off once there is one.
 void GenieMinimize::Watch()
 {
     if (pending_)
         return;
     HWND fg = GetForegroundWindow();
-    HWND root = fg ? GetAncestor(fg, GA_ROOTOWNER) : nullptr;
+    HWND root = fg ? GetAncestor(fg, GA_ROOT) : nullptr;
+    if (root && !target_(root))
+        root = GetAncestor(root, GA_ROOTOWNER);
     DWORD pid = 0;
     if (root)
         GetWindowThreadProcessId(root, &pid);
-    if (pid == GetCurrentProcessId() || !Minimizable(root) || (skip_ && skip_(root)) || IsGameWindow(root))
+    if (pid == GetCurrentProcessId() || !Minimizable(root) || !target_(root) || (skip_ && skip_(root)) || IsGameWindow(root))
         root = nullptr;
     const ULONGLONG now = GetTickCount64();
     if (root != front_) {
+        if (prepared_ && !IsIconic(prepared_->window))
+            DiscardPrepared();
         Release(held_, !(skip_ && skip_(held_)));
         front_ = root;
-        frontSince_ = now;
+        if (root)
+            pictures_[root].taken = 0;
     }
     const auto inFlight = [&](HWND h) { return std::ranges::any_of(flights_, [h](const Flight& f) { return f.window == h; }); };
-    std::erase_if(pictures_, [&](auto& kv) {
-        const HWND h = kv.first;
-        if (h != root && !IsWindow(h))
-            return true;
-        if (h != root && h != pending_ && !IsIconic(h) && !inFlight(h)) {
-            kv.second.large.reset();
-            return true;
+    std::erase_if(pictures_, [](const auto& kv) { return !IsWindow(kv.first); });
+    // 给刚离开前台的窗口保留图像，异步最小化通知可能晚于前台切换。
+    if (pictures_.size() > kBackgroundPictures) {
+        size_t background = 0;
+        auto oldest = pictures_.end();
+        for (auto it = pictures_.begin(); it != pictures_.end(); ++it) {
+            if (it->first == root || IsIconic(it->first) || inFlight(it->first))
+                continue;
+            ++background;
+            if (oldest == pictures_.end() || it->second.lastSeen < oldest->second.lastSeen)
+                oldest = it;
         }
-        return false;
-    });
+        if (background > kBackgroundPictures)
+            pictures_.erase(oldest);
+    }
     if (!root)
         return;
+    if (prepared_ && prepared_->window == root) {
+        const RECT nowFrame = Frame(root);
+        if (!EqualRect(&nowFrame, &prepared_->from))
+            DiscardPrepared();
+    }
     Picture& p = pictures_[root];
+    p.lastSeen = now;
     p.frame = Frame(root);
-    // Only a window with its icon on a bar to pour into: any other keeps Windows' own animation.
-    if (p.large && target_ && target_(root))
-        Hold(root);
+    Hold(root);
     POINT pt{};
     GetCursorPos(&pt);
     const float s = float(GetDpiForWindow(root)) / 96.f;
     const RECT& r = p.frame;
-    const bool atButtons = PtInRect(&r, pt) && pt.y < r.top + LONG(56 * s) && pt.x > r.right - LONG(200 * s);
-    if (atButtons && held_ == root)
-        Arm(r); // a minimize may come: the first frame should not wait for the layer
-    if (now - frontSince_ < kDrawnMs || now - p.taken < (atButtons ? kNearMs : kFarMs))
+    const bool atButtons = PtInRect(&r, pt) && pt.y < r.top + LONG(56 * s) &&
+                           (pt.x < r.left + LONG(200 * s) || pt.x > r.right - LONG(200 * s));
+    if (atButtons && held_ == root && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+        Prepare(root);
+    else if (!atButtons && prepared_)
+        DiscardPrepared();
+    if (p.taken && now - p.taken < (p.large ? (atButtons ? kNearMs : kFarMs) : kRetryMs))
         return;
     p.taken = now;
     snapshots_.Request(root, 64, 64, 0, kLargeMax);
@@ -250,44 +389,48 @@ void GenieMinimize::Watch()
 
 void GenieMinimize::Minimizing(HWND window)
 {
-    if (!enabled_ || window != held_)
-        return; // not prepared for: Windows' own animation played
+    if (!enabled_ || !window || IsGameWindow(window))
+        return;
     if (skip_ && skip_(window)) {
         Release(window, false);
         front_ = nullptr;
         return;
     }
     eventMs_ = ClockMs();
-    const auto it = pictures_.find(window);
     const std::optional<RECT> to = target_ ? target_(window) : std::nullopt;
+    if (armed_.erase(window))
+        Transitions(window, true);
     Release(window); // down now: restoring it is Windows' own unless the bar restores it
-    front_ = nullptr;
-    if (it == pictures_.end() || !it->second.large || !to) {
-        Log(L"genie: %p went down without it (picture %d, icon %d)", window, it != pictures_.end() && it->second.large, to.has_value());
+    if (front_ == window)
+        front_ = nullptr;
+    if (!to)
         return;
-    }
     Flight f;
-    f.picture = it->second.large;
-    f.from = it->second.frame;
     f.to = *to;
     f.window = window;
+    if (!SourceFor(f))
+        return;
     Launch(std::move(f));
 }
 
 bool GenieMinimize::Minimize(HWND window, std::function<void()> minimize)
 {
-    if (!enabled_ || pending_ || !Minimizable(window) || (skip_ && skip_(window)) || !target_ || !target_(window))
+    if (!enabled_ || !Minimizable(window) || (skip_ && skip_(window)) || IsGameWindow(window) || !target_ || !target_(window))
         return false;
+    if (pending_ == window)
+        return true;
+    if (pending_)
+        RunPending();
     Picture& p = pictures_[window];
     p.frame = Frame(window);
     p.taken = GetTickCount64();
     Hold(window);
     front_ = window;
-    Arm(p.frame);
     pending_ = window;
     pendingMinimize_ = std::move(minimize);
     snapshots_.Request(window, 64, 64, 0, kLargeMax);
-    SetTimer(surface_.Hwnd(), kFreshTimer, kFreshMs, nullptr);
+    // 首次捕获可能需要等合成器交付首帧；已有图像时仍使用较短的期限。
+    SetTimer(surface_.Hwnd(), kFreshTimer, p.large ? kFreshMs : UINT(kRetryMs), nullptr);
     return true;
 }
 
@@ -299,8 +442,8 @@ void GenieMinimize::RunPending()
     if (!window || !minimize)
         return;
     const auto it = pictures_.find(window);
-    if (it == pictures_.end() || !it->second.large)
-        Release(window); // nothing to pour: Windows' own animation
+    if (enabled_ && it != pictures_.end() && it->second.large)
+        PresentBeforeMinimize(window);
     minimize();
 }
 
@@ -308,26 +451,77 @@ bool GenieMinimize::Restore(HWND window, std::function<void()> restore)
 {
     if (!enabled_ || (skip_ && skip_(window)))
         return false;
-    const auto it = pictures_.find(window);
+    if (std::ranges::any_of(flights_, [window](const Flight& f) { return f.window == window && f.restore; }))
+        return true;
     const std::optional<RECT> to = target_ ? target_(window) : std::nullopt;
-    if (it == pictures_.end() || !it->second.large || !to)
+    if (!to || IsGameWindow(window))
         return false;
     Flight f;
-    f.picture = it->second.large;
-    f.from = it->second.frame;
     f.to = *to;
     f.window = window;
+    if (!SourceFor(f))
+        return false;
     f.restore = std::move(restore);
     eventMs_ = ClockMs();
     Launch(std::move(f));
     return true;
 }
 
+bool GenieMinimize::SourceFor(Flight& f)
+{
+    auto it = pictures_.find(f.window);
+    if (it != pictures_.end()) {
+        f.from = it->second.frame;
+        f.picture = it->second.large;
+    }
+    if (IsRectEmpty(&f.from)) {
+        WINDOWPLACEMENT placement{sizeof(placement)};
+        if (!GetWindowPlacement(f.window, &placement))
+            return false;
+        MONITORINFO monitor{sizeof(monitor)};
+        if (!GetMonitorInfoW(MonitorFromWindow(f.window, MONITOR_DEFAULTTONEAREST), &monitor))
+            return false;
+        f.from = placement.rcNormalPosition;
+        if (placement.flags & WPF_RESTORETOMAXIMIZED)
+            f.from = monitor.rcWork;
+        else if (!(GetWindowLongPtrW(f.window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+            OffsetRect(&f.from, monitor.rcWork.left - monitor.rcMonitor.left, monitor.rcWork.top - monitor.rcMonitor.top);
+    }
+    if (IsRectEmpty(&f.from))
+        return false;
+    if (f.picture)
+        return true;
+    // 即使程序启动时窗口已经最小化，DWM 仍持有任务预览使用的窗口内容。
+    f.thumbnails = std::make_shared<GenieThumbnails>();
+    for (int i = 0; i < kRows; ++i) {
+        HTHUMBNAIL row{};
+        HRESULT hr = DwmRegisterThumbnail(surface_.Hwnd(), f.window, &row);
+        if (FAILED(hr)) {
+            Log(L"genie: thumbnail registration failed %08lx", hr);
+            return false;
+        }
+        f.thumbnails->rows.push_back(row);
+        if (!i && (FAILED(DwmQueryThumbnailSourceSize(row, &f.thumbnails->size)) ||
+                   f.thumbnails->size.cx <= 0 || f.thumbnails->size.cy <= 0))
+            return false;
+    }
+    Log(L"genie: compositor thumbnail %ldx%ld", f.thumbnails->size.cx, f.thumbnails->size.cy);
+    return true;
+}
+
 void GenieMinimize::Launch(Flight f)
 {
-    f.key = L"genie|" + std::to_wstring(++flightGen_);
+    if (prepared_ && prepared_->window == f.window && !f.restore) {
+        f = std::move(*prepared_);
+        prepared_.reset();
+        KillTimer(surface_.Hwnd(), kButtonTimer);
+    } else {
+        DiscardPrepared();
+        f.key = L"genie|" + std::to_wstring(++flightGen_);
+    }
     flights_.push_back(std::move(f));
-    Arm(flights_.back().from);
+    PlaceFlights();
+    SetWindowPos(surface_.Hwnd(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
     // On screen (and in the way of clicks) only where the flights go, while they do.
     const RECT origin = surface_.Rect();
     const float s = surface_.Scale();
@@ -368,9 +562,13 @@ void GenieMinimize::RunRestores()
 
 void GenieMinimize::Paint(Canvas& c)
 {
+    if (prepared_) {
+        PaintFlight(c, *prepared_, 0, 1);
+        return;
+    }
     for (auto it = flights_.begin(); it != flights_.end();) {
         if (PaintOne(c, *it)) {
-            if (it->restoreTransitions && it->window != held_ && !(skip_ && skip_(it->window)) && IsWindow(it->window))
+            if (it->restoreTransitions && it->window != held_ && !armed_.contains(it->window) && !(skip_ && skip_(it->window)) && IsWindow(it->window))
                 Transitions(it->window, true);
             surface_.ForgetImage(it->key);
             it = flights_.erase(it);
@@ -415,7 +613,6 @@ bool GenieMinimize::PaintOne(Canvas& c, Flight& f)
 // the pour goes on, along an S curve.
 void GenieMinimize::PaintFlight(Canvas& c, const Flight& f, float t, float alpha)
 {
-    const WindowPicture& pic = *f.picture;
     const RECT origin = surface_.Rect();
     auto dip = [&](LONG v, LONG o) { return float(v - o) / c.scale; };
     const D2D1_RECT_F w =
@@ -442,15 +639,19 @@ void GenieMinimize::PaintFlight(Canvas& c, const Flight& f, float t, float alpha
         lo = Lerp(b0, iconMid - iconHalf, k);
         hi = Lerp(b1, iconMid + iconHalf, k);
     };
-    const float opacity = (1 - SmoothStep(0.86f, 1.f, t)) * alpha;
-    if (opacity <= 0.002f)
+    const float opacity = alpha;
+    if (opacity <= 0.002f && f.picture)
         return;
-    const IconImage& image = pic.image;
-    const float pw = float(pic.width), ph = float(pic.height), pad = float(kPicturePad);
+    const float pw = float(f.picture ? f.picture->width : f.thumbnails->size.cx);
+    const float ph = float(f.picture ? f.picture->height : f.thumbnails->size.cy);
+    const float pad = f.picture ? float(kPicturePad) : 0.f;
+    POINT clientOrigin{origin.left, origin.top};
+    if (f.thumbnails)
+        ScreenToClient(surface_.Hwnd(), &clientOrigin);
     for (int i = 0; i < kRows; ++i) {
         const float v0 = float(i) / kRows, v1 = float(i + 1) / kRows;
         const float p0 = along(v0), p1 = along(v1) + 0.5f; // a hair over the next: no seams
-        if (p1 - p0 < 0.55f)
+        if (p1 - p0 < 0.55f && f.picture)
             continue;
         float lo0 = 0, hi0 = 0, lo1 = 0, hi1 = 0;
         sides(p0, lo0, hi0);
@@ -471,7 +672,22 @@ void GenieMinimize::PaintFlight(Canvas& c, const Flight& f, float t, float alpha
                               std::array{D2D1::Point2F(y1, lo1), D2D1::Point2F(y0, lo0), D2D1::Point2F(y0, hi0), D2D1::Point2F(y1, hi1)};
             src = D2D1::RectF(pad + s0 * pw, pad, pad + s1 * pw, pad + ph);
         }
-        c.ImageQuad(f.key, image, src, quad, opacity);
+        if (f.picture) {
+            c.ImageQuad(f.key, f.picture->image, src, quad, opacity);
+        } else {
+            DWM_THUMBNAIL_PROPERTIES part{};
+            part.dwFlags = DWM_TNP_RECTSOURCE | DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE;
+            part.rcSource = {LONG(std::lround(src.left)), LONG(std::lround(src.top)),
+                             LONG(std::lround(src.right)), LONG(std::lround(src.bottom))};
+            part.rcDestination = {LONG(std::lround(quad[0].x * c.scale)), LONG(std::lround(quad[0].y * c.scale)),
+                                  LONG(std::lround(quad[2].x * c.scale)), LONG(std::lround(quad[2].y * c.scale))};
+            OffsetRect(&part.rcDestination, clientOrigin.x, clientOrigin.y);
+            part.opacity = BYTE(std::lround(255 * opacity));
+            part.fVisible = p1 - p0 >= 0.55f && part.opacity && !IsRectEmpty(&part.rcDestination) && !IsRectEmpty(&part.rcSource);
+            if (!part.fVisible)
+                part.dwFlags = DWM_TNP_VISIBLE;
+            DwmUpdateThumbnailProperties(f.thumbnails->rows[i], &part);
+        }
     }
 }
 

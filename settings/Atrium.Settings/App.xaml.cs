@@ -132,6 +132,7 @@ public partial class App : Application
             "notify" => 3,
             "widgets" => 4,
             "stage" => 5,
+            "finder" => 18,
             "displays" => 6,
             "system" => 7,
             "design" => 8,

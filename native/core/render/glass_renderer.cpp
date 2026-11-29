@@ -7,6 +7,7 @@
 #include "glass_basic_ps.h"
 #include "glass_vs.h"
 #include "backdrop_edge_ps.h"
+#include "backdrop_reduce_ps.h"
 #include "../motion.h"
 
 #include <algorithm>
@@ -120,6 +121,7 @@ GlassRenderer::GlassRenderer(Gpu gpu, HWND hwnd, int width, int height, bool top
     Check(dev->CreatePixelShader(g_GlassPS, sizeof(g_GlassPS), nullptr, ps_.put()));
     Check(dev->CreatePixelShader(g_GlassBasicPS, sizeof(g_GlassBasicPS), nullptr, basicPs_.put()));
     Check(dev->CreatePixelShader(g_BackdropEdgePS, sizeof(g_BackdropEdgePS), nullptr, edgePs_.put()));
+    Check(dev->CreatePixelShader(g_BackdropReducePS, sizeof(g_BackdropReducePS), nullptr, reducePs_.put()));
     Check(dev->CreateComputeShader(g_CompareCS, sizeof(g_CompareCS), nullptr, cs_.put()));
 
     D3D11_BUFFER_DESC cbd{sizeof(GlassParams), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER};
@@ -177,12 +179,14 @@ GlassRenderer::GlassRenderer(Gpu gpu, HWND hwnd, int width, int height, bool top
     waitable_ = paced->GetFrameLatencyWaitableObject(); // NOLINT(cppcoreguidelines-prefer-member-initializer): made with the swap chain
 
     auto dxgi = gpu_.device.as<IDXGIDevice>();
-    Check(DCompositionCreateDevice(dxgi.get(), IID_PPV_ARGS(dcomp_.put())));
-    Check(dcomp_->CreateTargetForHwnd(hwnd, topmost, target_.put()));
-    Check(dcomp_->CreateVisual(visual_.put()));
-    Check(visual_->SetContent(swap_.get()));
-    Check(target_->SetRoot(visual_.get()));
-    Check(dcomp_->Commit());
+    if (hwnd) {
+        Check(DCompositionCreateDevice(dxgi.get(), IID_PPV_ARGS(dcomp_.put())));
+        Check(dcomp_->CreateTargetForHwnd(hwnd, topmost, target_.put()));
+        Check(dcomp_->CreateVisual(visual_.put()));
+        Check(visual_->SetContent(swap_.get()));
+        Check(target_->SetRoot(visual_.get()));
+        Check(dcomp_->Commit());
+    }
 
     if (overlay) {
         D2D1_FACTORY_OPTIONS fo{};
@@ -232,7 +236,7 @@ void GlassRenderer::CreateSizeDependent()
     td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     td.SampleDesc.Count = 1;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    reductionLevels_.clear();
     roi_ = nullptr;
     roiSrv_ = nullptr;
     roiRtv_ = nullptr;
@@ -250,6 +254,19 @@ void GlassRenderer::CreateSizeDependent()
     gridMip_ = 0;
     while (gridMip_ + 1 < created.MipLevels && (rw >> gridMip_) > 96)
         ++gridMip_;
+    // 玻璃最多读取第六级；亮度网格在超宽屏上可能需要更小的层级。
+    UINT lastLevel = std::min(created.MipLevels - 1, std::max(6u, gridMip_));
+    for (UINT level = 1; level <= lastLevel; ++level) {
+        auto& pass = reductionLevels_.emplace_back();
+        D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.Format = td.Format;
+        sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        sd.Texture2D.MostDetailedMip = level - 1;
+        sd.Texture2D.MipLevels = 1;
+        Check(dev->CreateShaderResourceView(roi_.get(), &sd, pass.source.put()));
+        rd.Texture2D.MipSlice = level;
+        Check(dev->CreateRenderTargetView(roi_.get(), &rd, pass.target.put()));
+    }
     gridW_ = std::max(1, int(rw >> gridMip_));
     gridH_ = std::max(1, int(rh >> gridMip_));
     D3D11_TEXTURE2D_DESC gd{UINT(gridW_), UINT(gridH_), 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0};
@@ -384,7 +401,30 @@ void GlassRenderer::PrepareBackdrop()
 {
     if (!mipsDirty_)
         return;
-    gpu_.context->GenerateMips(roiSrv_.get());
+    auto* ctx = gpu_.context.get();
+    ctx->IASetInputLayout(nullptr);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->VSSetShader(vs_.get(), nullptr, 0);
+    ctx->PSSetShader(reducePs_.get(), nullptr, 0);
+    ID3D11SamplerState* sampler = sampler_.get();
+    ctx->PSSetSamplers(0, 1, &sampler);
+    ctx->RSSetState(nullptr);
+    ctx->OMSetBlendState(nullptr, nullptr, ~0u);
+    UINT width = roiW_, height = roiH_;
+    for (const auto& pass : reductionLevels_) {
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+        D3D11_VIEWPORT viewport{0, 0, float(width), float(height), 0, 1};
+        ctx->RSSetViewports(1, &viewport);
+        ID3D11RenderTargetView* target = pass.target.get();
+        ctx->OMSetRenderTargets(1, &target, nullptr);
+        ID3D11ShaderResourceView* source = pass.source.get();
+        ctx->PSSetShaderResources(0, 1, &source);
+        ctx->Draw(3, 0);
+    }
+    ID3D11ShaderResourceView* none = nullptr;
+    ctx->PSSetShaderResources(0, 1, &none);
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);
     mipsDirty_ = false;
 }
 

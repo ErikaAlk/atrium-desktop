@@ -219,7 +219,7 @@ public sealed partial class MainWindow
     private void UpdateHero()
     {
         UpdateReadout();
-        if (HeroBlock.Visibility != Visibility.Visible || _renderWorker == null) return;
+        if (HeroFrame.Visibility != Visibility.Visible || HeroBlock.Visibility != Visibility.Visible || _renderWorker == null) return;
         var bar = ComputeLayout(CurrentSettings);
         if (bar == null) return;
         bool loupe = Loupe.Visibility == Visibility.Visible;

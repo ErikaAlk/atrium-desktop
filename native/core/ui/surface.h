@@ -127,6 +127,7 @@ public:
     void EndFade();
     // Apply the analytic glass outline to the content already drawn.
     void MaskRounded(D2D1_RECT_F r, float radius);
+    void MaskRounded(D2D1_RECT_F r, float radius, D2D1_COMPOSITE_MODE mode, float opacity = 1);
     ID2D1DeviceContext* D2D() const { return d2d_; }
 
 private:
@@ -172,7 +173,7 @@ public:
 
     // Shows the content at `rect` (screen px), popping out of `anchor` (a
     // screen point); activatable surfaces take the foreground.
-    void Show(RECT rect, bool activate, POINT anchor, bool pop = true); // pop: false appears in place (a hand-over from another popup)
+    void Show(RECT rect, bool activate, POINT anchor, bool pop = true, HWND behind = nullptr);
     void Move(RECT rect);
     // Only `dip` (content coordinates) and the shadow margin round it are on screen and take
     // clicks, which elsewhere reach the windows below; an empty rectangle: the whole window. A
@@ -216,8 +217,8 @@ private:
     bool EnsureDevice();
     void ResetDevice();
     void RetryFrame();
-    void Place(RECT rect); // texture = content + margin; desktop HWND stays stationary
-    void ApplyPlacement();
+    void Place(RECT rect, HWND behind = nullptr); // texture = content + margin; desktop HWND stays stationary
+    void ApplyPlacement(HWND behind = nullptr);
     void ApplyRegion();
     void PublishPanel();
     void StartGlassWait();
@@ -302,6 +303,7 @@ private:
     winrt::com_ptr<ID2D1CommandList> roundedMask_;
     D2D1_RECT_F roundedMaskRect_{};
     float roundedMaskRadius_ = 0;
+    float roundedMaskOpacity_ = 1;
     std::map<std::tuple<int, int, bool, int, bool>, winrt::com_ptr<IDWriteTextFormat>> formats_;
     std::map<std::wstring, winrt::com_ptr<ID2D1Bitmap>> bitmaps_;
 };

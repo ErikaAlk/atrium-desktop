@@ -10,6 +10,8 @@ public sealed partial class MainWindow
 {
     // ---- Pages ----
 
+    private static bool IsModulePage(int index) => index is >= 10 and <= LaunchpadPage;
+
     // The navigation's items name their pages (Tag): the bar's parts sit under it, numbered after the others.
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -48,11 +50,19 @@ public sealed partial class MainWindow
         if (_mains[index] == MainStatus) BuildModuleGallery(); // follows the settings each time it shows
         if (_mains[index] == MainStage) ShowStagePreview(true);
         if (_mains[index] == MainDisplays) RefreshDisplays();
-        if (index >= 10) EnterModulePage(index);
+        if (_mains[index] == MainFinder)
+        {
+            RefreshFinder();
+            ShowFinderPreview();
+        }
+        if (IsModulePage(index)) EnterModulePage(index);
         else LeaveModulePages();
         PageTitle.Text = PageTitles[index];
         ContinuousCorners.Install(_mains[index]);
-        HeroBlock.Visibility = index < 3 ? Visibility.Visible : Visibility.Collapsed;
+        bool finder = _mains[index] == MainFinder;
+        HeroBlock.Visibility = index < 3 || finder ? Visibility.Visible : Visibility.Collapsed;
+        HeroFrame.Visibility = index < 3 ? Visibility.Visible : Visibility.Collapsed;
+        FinderFrame.Visibility = finder ? Visibility.Visible : Visibility.Collapsed;
         LoupeToggle.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         Loupe.Visibility = index == 0 && LoupeSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
         // The design page reads wider than a settings page.

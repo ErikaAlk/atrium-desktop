@@ -56,7 +56,16 @@ private:
         motion::Follow hover;
     };
 
+    struct FadingGroup {
+        std::vector<Card> cards;
+        IconImage icon;
+        std::wstring key;
+        D2D1_SIZE_F size;
+        float from, opacity;
+    };
     void Paint(Canvas& c);
+    void PaintCards(Canvas& c, std::vector<Card>& cards, const IconImage& icon, const std::wstring& key, D2D1_SIZE_F size, float opacity, bool active);
+    D2D1_RECT_F FitRect(D2D1_RECT_F rect, D2D1_SIZE_F size) const;
     bool Message(UINT m, WPARAM w, LPARAM l, LRESULT& result);
     bool InClose(int index, POINT pt) const;
     bool OnTimer(WPARAM timerId);
@@ -64,8 +73,10 @@ private:
     void OnButtonUp(UINT message, POINT pt);
     void Layout(float scale, float maxSpanDip, bool vertical);
     void Place();          // the surface's rectangle for the cards, inside the anchor
-    void UpdateThumbs();   // DWM: where the pictures go, how visible
-    void DropThumbs();
+    bool UpdateThumbs();   // 两组实时缩略图是否同时交给了 DWM
+    bool UpdateThumbs(const std::vector<Card>& cards, D2D1_SIZE_F size, float opacity);
+    static void DropThumbs(std::vector<Card>& cards);
+    void ClearFading();
     void SetWindows(const std::vector<HWND>& windows);
     int CardAt(POINT pt) const;
 
@@ -73,6 +84,10 @@ private:
     WindowPeek peek_;
     std::wstring key_;
     std::vector<Card> cards_;
+    std::vector<FadingGroup> fading_;
+    RECT moveFrom_{}, moveTo_{};
+    double moveStart_ = 0;
+    unsigned blendFrames_ = 0;
     IconImage icon_;
     POINT anchor_{};
     BarEdge edge_ = BarEdge::Bottom;
@@ -82,6 +97,7 @@ private:
     bool tracking_ = false, inside_ = false;
     bool peekOn_ = true;
     float thumbAlpha_ = 0; // the pictures fade in once the glass has popped out
+    float closeFrom_ = 0;
     double fadeStart_ = 0;
     std::unordered_set<HWND> loggedFailures_;
 };

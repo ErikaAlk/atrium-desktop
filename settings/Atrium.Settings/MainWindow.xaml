@@ -40,7 +40,7 @@
         <Grid Grid.Row="1" Padding="12,16,12,18">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
 
-            <ListView x:Name="Nav" SelectionMode="Single" SelectionChanged="OnNavChanged"
+            <ListView x:Name="Nav" SelectionMode="Single" SelectionChanged="OnNavChanged" Margin="0,0,-12,0" Padding="0,0,14,0"
                       AutomationProperties.Name="Navigation" VerticalAlignment="Top" ItemContainerStyle="{StaticResource NavItemStyle}">
                 <ListViewItem Tag="0" AutomationProperties.Name="Material"><local:NavLabel Glyph="&#xE790;" Text="Material" /></ListViewItem>
                 <ListViewItem Tag="1" AutomationProperties.Name="Shape"><local:NavLabel Glyph="&#xE7C9;" Text="Shape" /></ListViewItem>
@@ -57,6 +57,7 @@
                 </ListViewItem>
                 <ListViewItem Tag="4" AutomationProperties.Name="Widgets"><local:NavLabel Glyph="&#xE8A9;" Text="Widgets" /></ListViewItem>
                 <ListViewItem Tag="5" AutomationProperties.Name="Stage Manager"><local:NavLabel Glyph="&#xE7C4;" Text="Stage Manager" /></ListViewItem>
+                <ListViewItem Tag="18" AutomationProperties.Name="Finder"><local:NavLabel Glyph="&#xE8B7;" Text="Finder" /></ListViewItem>
                 <ListViewItem Tag="6" AutomationProperties.Name="Displays"><local:NavLabel Glyph="&#xE7F4;" Text="Displays" /></ListViewItem>
                 <ListViewItem Tag="7" AutomationProperties.Name="System"><local:NavLabel Glyph="&#xE770;" Text="System" /></ListViewItem>
                 <ListViewItem Tag="8" AutomationProperties.Name="Design language" Margin="0,18,0,2">
@@ -108,6 +109,17 @@
                                         </Border>
                                     </Grid>
                                 </Border>
+                                <Border CornerRadius="28" BorderThickness="1" BorderBrush="#1F000000" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <Border x:Name="FinderFrame" CornerRadius="28" local:ContinuousCorners.ClipChildren="True" Visibility="Collapsed" HorizontalAlignment="Center">
+                            <Grid>
+                                <Viewbox Stretch="Uniform" MaxHeight="580">
+                                    <Grid Width="1440" Height="830">
+                                        <Image x:Name="FinderPreview" Stretch="Uniform" AutomationProperties.Name="Finder window in list view" />
+                                        <Image x:Name="FinderForeground" Margin="45" IsHitTestVisible="False" />
+                                    </Grid>
+                                </Viewbox>
                                 <Border CornerRadius="28" BorderThickness="1" BorderBrush="#1F000000" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
@@ -528,6 +540,22 @@
                                         <TextBlock Text="Stage Manager takes in every app" Style="{StaticResource TitleStyle}" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="MainFinder" Visibility="Collapsed" Spacing="20">
+                        <Button x:Name="OpenFinderButton" Content="Open Finder" Click="OnOpenFinder" HorizontalAlignment="Right" />
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Default file browser" Style="{StaticResource SectionStyle}" />
+                            <Border Style="{StaticResource TileStyle}">
+                                <StackPanel Spacing="12">
+                                    <TextBlock x:Name="FinderState" TextWrapping="Wrap" Style="{StaticResource RowTitleStyle}" />
+                                    <local:ResponsiveGrid MinCellWidth="160" Gap="8">
+                                        <Button x:Name="DefaultFinderButton" Content="Set as default" Click="OnFinderDefault" />
+                                        <Button x:Name="RestoreFinderButton" Content="Restore previous default" Click="OnFinderRestore" />
+                                    </local:ResponsiveGrid>
+                                </StackPanel>
                             </Border>
                         </StackPanel>
                     </StackPanel>
@@ -985,6 +1013,17 @@
                                                       Toggled="OnNotifyFullscreenToggled" Flat="True"
                                                       Note="Videos and browsers in full screen; never over games." />
                                 </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SideFinder" Style="{StaticResource InspectorPageStyle}" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="File browsing" Style="{StaticResource SectionStyle}" />
+                                <local:ToggleTile x:Name="FinderSwitch" Title="Enable Finder" SwitchName="Enable Finder" Toggled="OnFinderToggled" Flat="True"
+                                                  Note="Turning Finder off and saving restores the previous file browser." />
+                            </StackPanel>
+                            <StackPanel x:Name="FinderMaterialRows">
+                                <TextBlock Text="Material" Style="{StaticResource SectionStyle}" />
                             </StackPanel>
                         </StackPanel>
 

@@ -36,16 +36,16 @@ public sealed partial class MainWindow : Window, IDisposable
     // One slider tile: its group, UI range, and the mapping between the stored
     // value and the slider value (percentages are stored as 0..1).
     private sealed record SliderDef(string Group, string Title, double Min, double Max, double Step, string Unit,
-        Func<BarSettings, double> Get, Action<BarSettings, double> Set, bool Material);
+        Func<BarSettings, double> Get, Action<BarSettings, double> Set, bool Material, bool ShowInFinder = false);
 
     private static SliderDef[] Sliders =>
     [
         new("clarity", Loc.T("Transparency"), 0, 100, 1, "%",
-            s => s.Transparency * 100, (s, v) => s.Transparency = v / 100, true),
+            s => s.Transparency * 100, (s, v) => s.Transparency = v / 100, true, ShowInFinder: true),
         new("clarity", Loc.T("Blur"), 0, 100, 1, "%",
-            s => s.Blur * 100, (s, v) => s.Blur = v / 100, true),
+            s => s.Blur * 100, (s, v) => s.Blur = v / 100, true, ShowInFinder: true),
         new("edge", Loc.T("Refraction"), 0, 60, 1, "px",
-            s => s.Refraction, (s, v) => s.Refraction = v, true),
+            s => s.Refraction, (s, v) => s.Refraction = v, true, ShowInFinder: true),
         new("edge", Loc.T("Refraction edge"), 1, 80, 1, "px",
             s => s.Edge, (s, v) => s.Edge = v, true),
         new("edge", Loc.T("Dispersion"), 0, 50, 1, "%",
@@ -81,7 +81,7 @@ public sealed partial class MainWindow : Window, IDisposable
         Loc.T("Material"), Loc.T("Shape"), Loc.T("Taskbar"), Loc.T("Notifications"), Loc.T("Widgets"),
         Loc.T("Stage Manager"), Loc.T("Displays"), Loc.T("System"), Loc.T("Design language"), Loc.T("About"),
         Loc.T("Start menu"), Loc.T("Tray"), Loc.T("Status bar"), Loc.T("Time"), Loc.T("Input method"), Loc.T("Now Playing"), Loc.T("File Stacks"),
-        Loc.T("Launchpad"),
+        Loc.T("Launchpad"), Loc.T("Finder"),
     ];
     private readonly CoreClient _client = new();
     private readonly SettingsSession _session = new();
@@ -188,11 +188,13 @@ public sealed partial class MainWindow : Window, IDisposable
         [
             MainMaterial, MainShape, MainDock, MainNotify, MainWidgets, MainStage, MainDisplays, MainSystem, DesignStack, MainAbout,
             MainStart, MainTray, MainStatus, MainClock, MainIme, ExtrasPage(NowPlayingPage), ExtrasPage(StacksPage), ExtrasPage(LaunchpadPage),
+            MainFinder,
         ];
         _sides =
         [
             SideMaterial, SideShape, SideDock, SideNotify, SideWidgets, SideStage, null, null, null, null,
             SideStart, SideTray, SideStatus, SideClock, SideIme, ExtrasSide(NowPlayingPage), ExtrasSide(StacksPage), ExtrasSide(LaunchpadPage),
+            SideFinder,
         ];
         InitDisplays();
         LoupeSwitch.IsOn = true;
@@ -206,7 +208,7 @@ public sealed partial class MainWindow : Window, IDisposable
             if (_page == 4) { ShowWidgetMap(); RefreshGallery(); }
             if (_page == 3) ShowNotifyPreview(false);
             if (_page == 5) ShowStagePreview(false);
-            if (_page >= 10) ShowModulePreview(_page);
+            if (IsModulePage(_page)) ShowModulePreview(_page);
         };
         PathText.Text = CoreClient.SettingsPath;
         StartupSwitch.IsEnabled = !CoreClient.Development;
@@ -299,17 +301,25 @@ public sealed partial class MainWindow : Window, IDisposable
         foreach (var d in Sliders)
         {
             var (panel, first, flat) = groups[d.Group];
-            var tile = new SliderTile { Flat = flat };
-            tile.Configure(d.Title, d.Min, d.Max, d.Step, d.Unit);
-            tile.UserValueChanged += v => OnSliderChanged(d, v);
+            var tile = CreateSlider(d, flat);
             tile.Engaged += on => OnEngage(d.Title, on);
-            _rows.Add((d, tile));
+            if (d.ShowInFinder)
+                FinderMaterialRows.Children.Add(CreateSlider(d, true));
             int at = first ? placed.GetValueOrDefault(d.Group) : panel.Children.Count;
             panel.Children.Insert(at, tile);
             placed[d.Group] = at + 1;
         }
         AutoWidthSwitch.GotFocus += (_, _) => OnEngage(Loc.T("Maximum width"), true);
         AutoWidthSwitch.LostFocus += (_, _) => OnEngage(Loc.T("Maximum width"), false);
+    }
+
+    private SliderTile CreateSlider(SliderDef def, bool flat)
+    {
+        var tile = new SliderTile { Flat = flat };
+        tile.Configure(def.Title, def.Min, def.Max, def.Step, def.Unit);
+        tile.UserValueChanged += value => OnSliderChanged(def, value);
+        _rows.Add((def, tile));
+        return tile;
     }
 
     private static readonly (string Name, uint Rgb)[] TintChoices =
@@ -664,6 +674,8 @@ public sealed partial class MainWindow : Window, IDisposable
         (CurrentSettings.WidgetsOnRight ? WidgetsRight : WidgetsLeft).IsChecked = true;
         HideTaskbarSwitch.IsOn = CurrentSettings.HideTaskbar;
         GenieSwitch.IsOn = CurrentSettings.GenieMinimize;
+        FinderSwitch.IsOn = CurrentSettings.Finder;
+        RefreshFinder();
         PeekSwitch.IsOn = CurrentSettings.WindowPeek;
         StageSwitch.IsOn = CurrentSettings.StageManager;
         (CurrentSettings.StageOnRight ? StageRight : StageLeft).IsChecked = true;
@@ -707,7 +719,8 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_page == 3) ShowNotifyPreview(false);
         if (_page == 4) ShowWidgetMap();
         if (_page == 5) ShowStagePreview(false);
-        if (_page >= 10) ShowModulePreview(_page);
+        if (_mains.Length > _page && _mains[_page] == MainFinder) ShowFinderPreview();
+        if (IsModulePage(_page)) ShowModulePreview(_page);
     }
 
     private static Color TintColor(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -716,6 +729,10 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (_loading) return;
         d.Set(CurrentSettings, v);
+        _loading = true;
+        foreach (var (def, tile) in _rows)
+            if (ReferenceEquals(def, d)) tile.SetValue(v);
+        _loading = false;
         if (d.Material) MarkCustom();
         Changed();
     }
@@ -792,18 +809,8 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (_loading || sender is not RadioButton { Tag: string tag }) return;
         CurrentSettings.WidgetsOnRight = tag == "right";
-        // With Stage Manager on, it keeps to the widgets' other side.
-        if (CurrentSettings.StageManager) SetSide(v => CurrentSettings.StageOnRight = v, StageLeft, StageRight, !CurrentSettings.WidgetsOnRight);
         ShowWidgetMap();
         Changed();
-    }
-
-    private void SetSide(Action<bool> set, RadioButton left, RadioButton right, bool isRight)
-    {
-        set(isRight);
-        _loading = true;
-        (isRight ? right : left).IsChecked = true;
-        _loading = false;
     }
 
     private void OnAutoWidthToggled(object sender, RoutedEventArgs e)
@@ -931,8 +938,6 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (_loading) return;
         CurrentSettings.StageManager = StageSwitch.IsOn;
-        // The widgets go to the other side.
-        if (CurrentSettings.StageManager) SetSide(v => CurrentSettings.WidgetsOnRight = v, WidgetsLeft, WidgetsRight, !CurrentSettings.StageOnRight);
         Changed();
         if (_page == 5) ShowStagePreview(true);
     }
@@ -941,7 +946,6 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (_loading || sender is not RadioButton { Tag: string tag }) return;
         CurrentSettings.StageOnRight = tag == "right";
-        if (CurrentSettings.StageManager) SetSide(v => CurrentSettings.WidgetsOnRight = v, WidgetsLeft, WidgetsRight, !CurrentSettings.StageOnRight);
         Changed();
         if (_page == 5) ShowStagePreview(true);
     }
@@ -1124,7 +1128,8 @@ public sealed partial class MainWindow : Window, IDisposable
         UpdateCustomSwatch();
         if (_page == 3) ShowNotifyPreview(false);
         if (_page == 5) StageRenderGlass(StageCanvas.Width, StageCanvas.Height); // the material changed
-        if (_page >= 10) ShowModulePreview(_page);
+        if (_mains.Length > _page && _mains[_page] == MainFinder) ShowFinderPreview();
+        if (IsModulePage(_page)) ShowModulePreview(_page);
         SchedulePreview();
     }
 
@@ -1206,6 +1211,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_session.HasPinOverflow) { ShowPinOverflow(); return false; }
         // What is saved is this snapshot: edits made while it is on its way stay unsaved.
         var sent = _session.Draft.Clone();
+        if (!sent.Finder && _session.Saved.Finder && !await RunFinderAssociationAsync(false)) return false;
         bool languageChanged = sent.Language != _session.Saved.Language;
         var result = await _client.CommitAsync(sent.Clone(), _session.InstanceId, _session.Revision);
         if (_updatesClosed || _session.Closed) return false;
@@ -1226,6 +1232,7 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         else if (!result.Succeeded) { ShowMessage(InfoBarSeverity.Error, Loc.T("Could not save"), result.Error ?? "error"); return false; }
         else { _session.ApplyCommitSuccess(sent, result.InstanceId, result.Revision); }
+        RefreshFinder();
         // The settings window's XAML is Chinese source text: re-create it in
         // the new language, carrying edits made while the save was in flight.
         if (languageChanged)

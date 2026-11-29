@@ -42,11 +42,12 @@ INPUT Key(DWORD vk, DWORD scan, bool extended)
 
 } // namespace
 
-WinKey::WinKey(HWND notify, UINT msg, bool alone, bool numbers)
+WinKey::WinKey(HWND notify, UINT msg, bool alone, bool numbers, bool finder)
     : notify_(notify),
       msg_(msg),
       alone_(alone),
       numbers_(numbers),
+      finder_(finder),
       keyToken_(KeyboardHook::Instance().Add(&WinKey::OnKey, this))
 {
     Log(L"winkey: watching the Windows key (%s%s%s)", alone_ ? L"start menu" : L"", alone_ && numbers_ ? L", " : L"", numbers_ ? L"Win + digits" : L"");
@@ -68,7 +69,14 @@ bool WinKey::OnKey(void* context, DWORD vk, DWORD scan, bool extended, bool down
     const bool elevated = freshWin ? ForegroundElevated() : false;
     const bool mod =
         !win && down && s.held && !s.passed && ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU)) & 0x8000) != 0;
-    const WinKeyAction action = StepWinKey(s, vk, scan, extended, down, now, winAsync, elevated, mod, self->alone_, self->numbers_);
+    bool openFinder = false;
+    if (self->finder_ && s.held && !s.passed && vk == 'E' && down && !mod) {
+        wchar_t verb[64]{};
+        DWORD size = sizeof(verb);
+        openFinder = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\shell", nullptr, RRF_RT_REG_SZ, nullptr, verb, &size) == ERROR_SUCCESS &&
+                     !_wcsicmp(verb, L"Atrium.Finder");
+    }
+    const WinKeyAction action = StepWinKey(s, vk, scan, extended, down, now, winAsync, elevated, mod, self->alone_, self->numbers_, openFinder);
     if (action.notify)
         PostMessageW(self->notify_, self->msg_, action.notifyParam, 0);
     if (action.replayAlone) {

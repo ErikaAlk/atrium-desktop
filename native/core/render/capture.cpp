@@ -4,6 +4,9 @@
 #include "../win32_path.h"
 
 #include <windows.graphics.capture.interop.h>
+#include <windows.ui.interop.h>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 
 #include <utility>
@@ -54,6 +57,13 @@ bool PreferPowerSavingGpu()
 std::atomic<bool> g_remoteVisible{false};
 
 void SetRemoteVisible(bool on) { g_remoteVisible = on; }
+void ClearCaptureExclusion(HWND hwnd)
+{
+    BOOL excluded = FALSE;
+    CompositionData data{kExcludedFromDda, &excluded, sizeof(excluded)};
+    if (SetComposition()) SetComposition()(hwnd, &data);
+    SetWindowDisplayAffinity(hwnd, WDA_NONE);
+}
 bool RemoteVisible() { return g_remoteVisible; }
 
 void SetCaptureExclusion(HWND hwnd, bool visible)
@@ -73,7 +83,8 @@ void SetCaptureExclusion(HWND hwnd, bool visible)
 
 // ---- Windows.Graphics.Capture -------------------------------------------------
 
-MonitorCapture::MonitorCapture(Gpu gpu, HMONITOR monitor, HANDLE frameEvent) : gpu_(std::move(gpu)), monitor_(monitor), frameEvent_(frameEvent) { Start(true); }
+MonitorCapture::MonitorCapture(Gpu gpu, HMONITOR monitor, HANDLE frameEvent, HWND excludedWindow)
+    : gpu_(std::move(gpu)), monitor_(monitor), excludedWindow_(excludedWindow), frameEvent_(frameEvent) { Start(true); }
 
 MonitorCapture::~MonitorCapture() { Stop(); }
 
@@ -117,6 +128,11 @@ bool MonitorCapture::Start(bool throwOnError)
             SetEvent(frameEvent);
     });
     session_ = pool_.CreateCaptureSession(item);
+    if (excludedWindow_) {
+        ABI::Windows::UI::WindowId id{};
+        winrt::check_hresult(GetWindowIdFromWindow(excludedWindow_, &id));
+        session_.as<wgc::IDisplayGraphicsCaptureSession>().SetWindowExclusionList({winrt::Windows::UI::WindowId{id.Value}});
+    }
     session_.IsCursorCaptureEnabled(false);
     try {
         session_.IsBorderRequired(false); // no yellow border
