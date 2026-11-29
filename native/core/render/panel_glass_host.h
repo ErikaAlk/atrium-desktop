@@ -76,7 +76,6 @@ private:
         PanelState& operator=(const PanelState&) = delete;
         HWND hwnd; // frame/ink records leave with the layer, including device resets
         std::unique_ptr<GlassRenderer> renderer;
-        unsigned pop = 0;
         bool ready = false;   // presented once (the popup was told)
         unsigned shown = 0;   // GlassPanel::shown that `ready` was for
         unsigned presentedGen = 0;
@@ -88,6 +87,7 @@ private:
         // Presents of an animation, logged when it ends (smoothness checks).
         double burstStart = 0, burstLast = 0, burstGap = 0;
         int burstFrames = 0;
+        int popPhase = 0; // 1 opening, -1 closing
         // Why it was drawn again, during the burst: moved or resized, a new desktop
         // picture, what is under it changed (readback), its parameters changed.
         int burstMoved = 0, burstDesktop = 0, burstReadback = 0, burstParams = 0;
@@ -108,6 +108,7 @@ private:
     StepResult SyncPanelCaptures(const std::vector<GlassPanel>& panels, bool barKeepsOwnWindowsOut);
     StepResult AcquirePanelCaptures();
     void FlushIdleBursts(double now);
+    static void FinishBurst(PanelState& ps);
     StepResult RenderSinglePanel(const GlassPanel& p, const Settings& settings, RECT monitorRect, float barScale, ID3D11Texture2D* source, uint64_t tick,
                                  double now, bool& moving);
     void UpdatePanelBackdrop(PanelState& ps, const GlassPanel& p, ID3D11Texture2D* source, RECT monitorRect, double now, bool moved, bool changed,

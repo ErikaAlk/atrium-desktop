@@ -214,7 +214,7 @@ void Surface::PublishPanel()
     if (desktopLayer_)
         p.offset = POINT{window_.left - nativeWindow_.left, window_.top - nativeWindow_.top};
     p.animating = shapesAnimating_;
-    p.pop = pop_;
+    p.popStartMs = popStartMs_;
     p.popOpen = popOpen_;
     p.popX = float(PopOrigin(anchor_).x);
     p.popY = float(PopOrigin(anchor_).y);
@@ -457,11 +457,9 @@ void Surface::Show(RECT rect, bool activate, POINT anchor, bool pop)
         SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | (activate && activatable_ ? 0 : SWP_NOACTIVATE));
     if (activate && activatable_ && !SetForegroundWindow(hwnd_))
         SwitchToThisWindow(hwnd_, TRUE);
-    // Content and glass pop out of the anchor together (DWM runs both
-    // animations). The animation is in place before the first frame shows.
+    // The content and glass use the same origin and opening curve.
     popOpen_ = true;
-    if (pop)
-        ++pop_;
+    popStartMs_ = pop ? ClockMs() : 0;
     if (EnsureDevice() && pop)
         PopVisual(shared_->dcomp.get(), visual_.get(), true, float(PopOrigin(anchor).x), float(PopOrigin(anchor).y));
     Paint();
@@ -523,7 +521,7 @@ void Surface::Hide(bool animate)
         return;
     }
     hiding_ = true;
-    ++pop_;
+    popStartMs_ = ClockMs();
     popOpen_ = false;
     PopVisual(shared_->dcomp.get(), visual_.get(), false, float(PopOrigin(anchor_).x), float(PopOrigin(anchor_).y));
     PublishPanel();

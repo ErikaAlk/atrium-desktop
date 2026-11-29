@@ -274,7 +274,7 @@ private:
     InkGrid inkGrid_;              // the ink region by region, as published
     std::vector<InkFade> inkCells_; // and each cell's fade
     POINT anchor_{};
-    unsigned pop_ = 0;
+    double popStartMs_ = 0;
     bool popOpen_ = true;
     float rippleX_ = 0, rippleY_ = 0;
     double rippleMs_ = 0;

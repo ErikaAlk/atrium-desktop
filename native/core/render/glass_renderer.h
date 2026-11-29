@@ -84,8 +84,6 @@ public:
     void UpdateBackdrop(ID3D11Texture2D* monitorFrame, int x, int y);
     bool HasPresented() const { return hasPresented_; }
     bool HasBackdrop() const { return hasBackdrop_; }
-    // Runs PopVisual on this surface's visual.
-    void Pop(bool open, float cx, float cy);
     // Completed comparisons since the last call, merged (changed = any changed,
     // colour = newest), or nullopt if none finished yet. Never waits.
     std::optional<Readback> Poll();
