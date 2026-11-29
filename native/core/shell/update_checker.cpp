@@ -26,7 +26,7 @@ namespace atrium {
 namespace {
 namespace json = winrt::Windows::Data::Json;
 constexpr int64_t kIntervalSeconds = 6 * 60 * 60;
-constexpr wchar_t kLatest[] = L"https://api.github.com/repos/wynter-yaxley/atrium-desktop/releases/latest";
+constexpr wchar_t kLatest[] = L"https://api.github.com/repos/ErikaAlk/atrium-plus/releases/latest";
 using Version = std::array<unsigned, 4>;
 
 std::optional<Version> ParseVersion(std::wstring_view tag)
@@ -246,7 +246,7 @@ void UpdateChecker::NotifyPrepared(const std::function<void(std::optional<Notice
         Notice notice;
         notice.source = L"atrium-update";
         notice.externalId = 1; // one current update card, independent of ordinary notices
-        notice.app = L"Atrium";
+        notice.app = L"Atrium Plus";
         notice.title = Tr(L"Update ready");
         notice.body = TrFormat(L"%s has been downloaded. Restart from About to install it.", tag.c_str());
         notice.action = L"settings:updates";

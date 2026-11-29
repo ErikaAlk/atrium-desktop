@@ -33,12 +33,12 @@ void RegisterApplication(const std::wstring& directory)
 
     constexpr auto kRegistration = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Atrium";
     const std::pair<const wchar_t*, std::wstring> fields[] = {
-        {L"DisplayName", L"Atrium"},
-        {L"Publisher", L"Atrium contributors"},
+        {L"DisplayName", L"Atrium Plus"},
+        {L"Publisher", L"ErikaAlk"},
         {L"InstallLocation", directory},
         {L"DisplayIcon", L"\"" + exe + L"\",0"},
         {L"UninstallString", L"\"" + exe + L"\" --uninstall"},
-        {L"URLInfoAbout", L"https://github.com/wynter-yaxley/atrium-desktop"},
+        {L"URLInfoAbout", L"https://github.com/ErikaAlk/atrium-plus"},
     };
     auto read = [](HKEY key, const wchar_t* name) {
         wchar_t value[1024]{};
@@ -79,12 +79,19 @@ void RegisterApplication(const std::wstring& directory)
 
     PWSTR programs = nullptr;
     HRESULT hr = SHGetKnownFolderPath(FOLDERID_Programs, KF_FLAG_DEFAULT, nullptr, &programs);
-    std::wstring shortcut = programs ? std::wstring(programs) + L"\\Atrium.lnk" : L"";
+    std::wstring shortcut = programs ? std::wstring(programs) + L"\\Atrium Plus.lnk" : L"";
     std::wstring legacy = programs ? std::wstring(programs) + L"\\Atrium.Core.lnk" : L"";
+    std::wstring previousShortcut = programs ? std::wstring(programs) + L"\\Atrium.lnk" : L"";
     CoTaskMemFree(programs);
     winrt::com_ptr<IShellLinkW> link;
     if (SUCCEEDED(hr))
         hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put()));
+    if (SUCCEEDED(hr) && SUCCEEDED(link.as<IPersistFile>()->Load(previousShortcut.c_str(), STGM_READ))) {
+        wchar_t target[MAX_PATH]{};
+        link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
+        if (_wcsicmp(target, exe.c_str()) == 0 && MoveFileW(previousShortcut.c_str(), shortcut.c_str()))
+            SHChangeNotify(SHCNE_RENAMEITEM, SHCNF_PATHW, previousShortcut.c_str(), shortcut.c_str());
+    }
     bool existing = SUCCEEDED(hr) && SUCCEEDED(link.as<IPersistFile>()->Load(shortcut.c_str(), STGM_READ));
     wchar_t oldTarget[MAX_PATH]{}, workingDirectory[MAX_PATH]{}, iconPath[MAX_PATH]{};
     int iconIndex = 0;

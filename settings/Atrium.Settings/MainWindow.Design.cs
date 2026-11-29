@@ -224,7 +224,7 @@ public sealed partial class MainWindow
         var foot = new StackPanel { Spacing = 8 };
         foot.Children.Add(Text(Loc.T("Technical details"), "TitleStyle"));
         var why = Text(
-            Loc.T("Animation curves and durations, every material preset value, sizes and weights, corners and spacing: the same values Atrium runs with."),
+            Loc.T("Animation curves and durations, every material preset value, sizes and weights, corners and spacing: the same values Atrium Plus runs with."),
             "RowNoteStyle");
         why.Margin = new Thickness(0, 0, 0, 6);
         foot.Children.Add(why);
@@ -284,7 +284,7 @@ public sealed partial class MainWindow
         var link = new HyperlinkButton
         {
             Content = Loc.T("Full specification: docs/DESIGN.md"),
-            NavigateUri = new Uri("https://github.com/wynter-yaxley/atrium-desktop/blob/main/docs/DESIGN.md"),
+            NavigateUri = new Uri("https://github.com/ErikaAlk/atrium-plus/blob/personal/docs/DESIGN.md"),
             Padding = new Thickness(0),
         };
         into.Children.Add(link);

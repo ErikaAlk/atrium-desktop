@@ -172,17 +172,17 @@ try {
     $coreExe = Join-Path $installRoot 'Atrium.exe'
     $settingsExe = Join-Path $installRoot 'Settings\Atrium.Settings.exe'
     if (!$installRoot -or $installRoot -eq [IO.Path]::GetPathRoot($installRoot).TrimEnd('\')) {
-        throw '请从 Atrium 安装目录运行卸载程序。'
+        throw '请从 Atrium Plus 安装目录运行卸载程序。'
     }
 
     if (!$Confirmed) {
         if (!(Test-Path -LiteralPath $coreExe -PathType Leaf) -or
             !(Test-Path -LiteralPath $settingsExe -PathType Leaf)) {
-            throw '请从 Atrium 安装目录运行卸载程序。'
+            throw '请从 Atrium Plus 安装目录运行卸载程序。'
         }
         $answer = [Windows.Forms.MessageBox]::Show(
-            '卸载 Atrium？个人设置和桌面小组件布局将会保留。',
-            'Atrium', 'YesNo', 'Question', 'Button2')
+            '卸载 Atrium Plus？个人设置和桌面小组件布局将会保留。',
+            'Atrium Plus', 'YesNo', 'Question', 'Button2')
         if ($answer -ne [Windows.Forms.DialogResult]::Yes) { exit 0 }
     }
 
@@ -197,7 +197,7 @@ try {
 
     if (!(Test-Path -LiteralPath $coreExe -PathType Leaf) -or
         !(Test-Path -LiteralPath $settingsExe -PathType Leaf)) {
-        throw '请从 Atrium 安装目录运行卸载程序。'
+        throw '请从 Atrium Plus 安装目录运行卸载程序。'
     }
 
     # Resolve and verify ownership by path + SHA-256 before stopping running apps or deleting files.
@@ -248,22 +248,22 @@ try {
                 [AtriumUninstallNative]::PostCloseForUninstall($process.Id)
                 if (!$process.WaitForExit(1000)) {
                     [void]$process.CloseMainWindow()
-                    if (!$process.WaitForExit(9000)) { throw '请关闭 Atrium 设置中心后重试。' }
+                    if (!$process.WaitForExit(9000)) { throw '请关闭 Atrium Plus 设置中心后重试。' }
                 }
             } else {
                 [void]$process.CloseMainWindow()
-                if (!$process.WaitForExit(10000)) { throw '请关闭 Atrium 设置中心后重试。' }
+                if (!$process.WaitForExit(10000)) { throw '请关闭 Atrium Plus 设置中心后重试。' }
             }
         } finally { $process.Dispose() }
     }
     $quit = Start-Process -FilePath $coreExe -ArgumentList '--exit' -WindowStyle Hidden -PassThru
     try {
-        if (!$quit.WaitForExit(15000) -or $quit.ExitCode -ne 0) { throw 'Atrium 未能退出，请关闭后重试。' }
+        if (!$quit.WaitForExit(15000) -or $quit.ExitCode -ne 0) { throw 'Atrium Plus 未能退出，请关闭后重试。' }
     } finally { $quit.Dispose() }
 
     $shell = New-Object -ComObject WScript.Shell
     $programs = [Environment]::GetFolderPath('Programs')
-    foreach ($name in @('Atrium.lnk', 'Atrium.Core.lnk')) {
+    foreach ($name in @('Atrium Plus.lnk', 'Atrium.lnk', 'Atrium.Core.lnk')) {
         $shortcut = Join-Path $programs $name
         if (Test-Path -LiteralPath $shortcut) {
             $target = $shell.CreateShortcut($shortcut).TargetPath
@@ -307,7 +307,7 @@ catch {
     if ($Quiet) {
         [Console]::Error.WriteLine($_.Exception.Message)
     } else {
-        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Atrium', 'OK', 'Error')
+        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Atrium Plus', 'OK', 'Error')
     }
 }
 finally {

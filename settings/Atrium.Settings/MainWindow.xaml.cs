@@ -550,7 +550,7 @@ public sealed partial class MainWindow : Window, IDisposable
             if (start)
             {
                 using var launched = Process.Start(CoreClient.CoreStartInfo(exe));
-                if (!await _client.ConnectAsync(8000)) throw new TimeoutException(Loc.T("Could not connect to Atrium. Try again later."));
+                if (!await _client.ConnectAsync(8000)) throw new TimeoutException(Loc.T("Could not connect to Atrium Plus. Try again later."));
                 await SyncConnectedStateAsync();
             }
             else
@@ -561,8 +561,8 @@ public sealed partial class MainWindow : Window, IDisposable
                     ?? throw new InvalidOperationException(Loc.T("Could not send the quit request."));
                 using var waitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 try { await quit.WaitForExitAsync(waitTimeout.Token); }
-                catch (OperationCanceledException) { throw new TimeoutException(Loc.T("Atrium has not quit yet. Try again later.")); }
-                if (quit.ExitCode != 0) throw new InvalidOperationException(Loc.T("Atrium has not quit yet. Try again later."));
+                catch (OperationCanceledException) { throw new TimeoutException(Loc.T("Atrium Plus has not quit yet. Try again later.")); }
+                if (quit.ExitCode != 0) throw new InvalidOperationException(Loc.T("Atrium Plus has not quit yet. Try again later."));
                 _client.Disconnect(coreStopped: true);
             }
         }

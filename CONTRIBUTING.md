@@ -1,4 +1,4 @@
-# Contributing to Atrium Desktop
+# Contributing to Atrium Plus
 
 Thanks for your interest. The most valuable contributions to Atrium right now are:
 

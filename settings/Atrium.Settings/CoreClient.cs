@@ -172,7 +172,7 @@ internal sealed partial class CoreClient : IDisposable
             if (expected == null || !string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase))
             {
                 _connectionLost = true;
-                ConnectionError = Loc.T("Atrium is running from another location; the core in this folder was not connected.");
+                ConnectionError = Loc.T("Atrium Plus is running from another location; the core in this folder was not connected.");
                 pipe.Dispose();
                 return false;
             }
@@ -333,7 +333,7 @@ internal sealed partial class CoreClient : IDisposable
     public async Task<string?> AddWidgetAsync(string kind, string size)
     {
         var r = await RequestAsync(new JsonObject { ["op"] = "add-widget", ["kind"] = kind, ["size"] = size });
-        if (r == null) return Loc.T("Atrium is not running");
+        if (r == null) return Loc.T("Atrium Plus is not running");
         return r["op"]?.GetValue<string>() == "ok" ? null : r["message"]?.GetValue<string>() ?? "error";
     }
 
@@ -447,8 +447,8 @@ internal sealed partial class CoreClient : IDisposable
 
     private static string FormatPersistenceError(string key, object?[] args) => key switch
     {
-        "Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium before saving." =>
-            Loc.F("Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium before saving.", args),
+        "Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium Plus before saving." =>
+            Loc.F("Could not save {0}: settings file uses a newer format version (v{1} > v{2}). Update Atrium Plus before saving.", args),
         "Could not back up corrupt settings file {0} before saving; original file was kept." =>
             Loc.F("Could not back up corrupt settings file {0} before saving; original file was kept.", args),
         _ => string.Format(System.Globalization.CultureInfo.InvariantCulture, key, args),
@@ -471,7 +471,7 @@ internal sealed partial class CoreClient : IDisposable
             else
             {
                 if (run.GetValue("Atrium") is string owner && !string.Equals(owner, command, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException(Loc.T("That startup entry belongs to Atrium in another location"));
+                    throw new IOException(Loc.T("That startup entry belongs to Atrium Plus in another location"));
                 RemoveLogonTask(exe, strictOwner: true);
                 run.DeleteValue("Atrium", throwOnMissingValue: false);
             }
@@ -504,7 +504,7 @@ internal sealed partial class CoreClient : IDisposable
             if (!string.Equals(command, exe, StringComparison.OrdinalIgnoreCase))
             {
                 if (strictOwner)
-                    throw new IOException(Loc.T("That startup entry belongs to Atrium in another location"));
+                    throw new IOException(Loc.T("That startup entry belongs to Atrium Plus in another location"));
                 return;
             }
             folder.DeleteTask(name, 0);

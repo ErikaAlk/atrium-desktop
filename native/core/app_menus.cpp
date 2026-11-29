@@ -304,7 +304,7 @@ void ShowBarContextMenu(const AppMenuEnv& env, POINT pt)
     entries.push_back({Tr(L"Desktop Widgets"), CmdWidgetsModule, widgetsOn});
     entries.push_back({Tr(L"Stage Manager"), CmdStage, stageOn});
     entries.push_back({});
-    entries.push_back({Tr(L"Quit Atrium"), CmdExit});
+    entries.push_back({Tr(L"Quit Atrium Plus"), CmdExit});
     env.menu->Open(std::move(entries), pt, BarMenuPlace(env.activeBar(), false), [env](int cmd) {
         switch (cmd) {
         case CmdSettings: env.openSettings(nullptr); break;
@@ -359,7 +359,7 @@ void ShowAppMenu(const AppMenuEnv& env, const AppMenuTarget& target, POINT pt, M
         entries.push_back({Tr(L"Run as administrator"), CmdRunAs});
     if (!target.location.empty())
         entries.push_back({Tr(L"Open File Location"), CmdOpenLocation});
-    entries.push_back({target.pinned ? Tr(L"Unpin from Atrium") : Tr(L"Pin to Atrium"), int(target.pinned ? CmdUnpin : CmdPin)});
+    entries.push_back({target.pinned ? Tr(L"Unpin from Atrium Plus") : Tr(L"Pin to Atrium Plus"), int(target.pinned ? CmdUnpin : CmdPin)});
     if (windowsEntries && !appPath.empty())
         entries.push_back({Tr(L"Properties"), CmdProperties});
     if (!target.windows.empty())

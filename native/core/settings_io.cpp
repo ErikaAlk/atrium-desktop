@@ -492,7 +492,7 @@ bool SaveSettingsTo(const std::wstring& path, const Settings& s, std::wstring* e
     if (state == SettingsFileState::FutureVersion) {
         Log(L"settings: refused to overwrite %s (version %.0f > %d)", path.c_str(), fileVersion, Settings::kVersion);
         if (error)
-            *error = TrFormat(L"Could not save %s: settings file uses a newer format version (v%.0f > v%d). Update Atrium before saving.", path.c_str(),
+            *error = TrFormat(L"Could not save %s: settings file uses a newer format version (v%.0f > v%d). Update Atrium Plus before saving.", path.c_str(),
                               fileVersion, Settings::kVersion);
         return false;
     }
