@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(atrium_native VERSION 3.0.0 LANGUAGES CXX RC)
+project(atrium_native VERSION 3.1.0 LANGUAGES CXX RC)
 if(MSVC AND CMAKE_GENERATOR MATCHES "^Ninja")
     # Ninja 按字节识别 /showIncludes。控制台代码页与 cl 输出编码不同时，
     # CMake 自动转码会改变前缀，导致修改头文件后继续链接旧对象。
