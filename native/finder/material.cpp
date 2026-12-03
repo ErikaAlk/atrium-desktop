@@ -76,8 +76,8 @@ struct Surface {
     RECT previous{};
     bool dirty = true;
     HWND legacyExclusion{};
-    Surface(HWND window, HMONITOR display, int width, int height, bool toolbar)
-        : monitor(display), gpu(atrium::Gpu::ForMonitor(display)), glass(gpu, toolbar ? nullptr : window, width, height, false, false) {
+    Surface(HMONITOR display, int width, int height, bool toolbar, const atrium::Gpu& device)
+        : monitor(display), gpu(device), glass(gpu, nullptr, width, height, false, false) {
         if (toolbar) backdrop=std::make_unique<ToolbarBackdrop>(gpu);
     }
     void StartCapture(HWND window) {
@@ -150,7 +150,10 @@ void Update(HWND window, std::unique_ptr<Surface>& slot, bool toolbar, int margi
     HMONITOR display = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
     if (slot && slot->monitor != display) slot.reset();
     bool attach = !slot;
-    if (!slot) slot = std::make_unique<Surface>(window, display, width, height,toolbar);
+    if (!slot) {
+        auto gpu = surface && surface->monitor == display ? surface->gpu : atrium::Gpu::ForMonitor(display);
+        slot = std::make_unique<Surface>(display, width, height, toolbar, gpu);
+    }
     auto& s = *slot;
     if (!s.source) s.StartCapture(window);
     if (!s.source || s.source->Lost()) {
@@ -215,13 +218,15 @@ void ContentColor(D2D1_COLOR_F color) {
 void Draw(HWND window) {
     if (menus.empty()) Update(window,surface,true,0,0);
 }
-void Menu(HWND window,int margin,float radius) {
+IUnknown* Menu(HWND window,int margin,float radius) {
     if (!menus.contains(window)) {
         auto& below = menuOrder.empty() ? surface : menus.at(menuOrder.back());
         if (below) below->StopCapture();
         menuOrder.push_back(window);
-    } else if (menuOrder.back()!=window) return;
+    } else if (menuOrder.back()!=window) return nullptr;
     Update(window,menus[window],false,margin,radius);
+    const auto& menu = menus.at(window);
+    return menu && menu->glass.HasPresented() ? menu->glass.SwapChain() : nullptr;
 }
 void CloseMenu(HWND window) {
     if (menus.erase(window)) std::erase(menuOrder,window);
