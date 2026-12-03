@@ -14,13 +14,13 @@ std::vector<std::wstring> PathsOf(IDataObject* d) {
     FORMATETC fe{ CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
     STGMEDIUM m{};
     if (FAILED(d->GetData(&fe, &m))) return out;
-    if (auto drop = (HDROP)GlobalLock(m.hGlobal)) {
+    if (auto drop = static_cast<HDROP>(m.hGlobal)) {
         UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
         for (UINT i = 0; i < n; i++) {
-            wchar_t p[MAX_PATH * 2];
-            if (DragQueryFileW(drop, i, p, MAX_PATH * 2)) out.push_back(p);
+            UINT len = DragQueryFileW(drop,i,nullptr,0);
+            std::wstring p(len+1,L'\0');
+            if (DragQueryFileW(drop,i,p.data(),len+1)) { p.resize(len); out.push_back(std::move(p)); }
         }
-        GlobalUnlock(m.hGlobal);
     }
     ReleaseStgMedium(&m);
     return out;
@@ -67,9 +67,10 @@ class DropTarget : public IDropTarget {
     }
 
     // Efeito para os destinos tratados por nós (favorito / etiqueta).
-    DWORD CustomEffect(const DropSpot& s) {
-        if (s.kind == DropSpot::SIDEBAR_INSERT) return AnyFolder(paths_) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
-        if (s.kind == DropSpot::TAG) return paths_.empty() ? DROPEFFECT_NONE : DROPEFFECT_LINK;
+    DWORD CustomEffect(const DropSpot& s, DWORD allowed) {
+        if (s.kind == DropSpot::SHELF && !paths_.empty()) return (allowed & DROPEFFECT_LINK) ? DROPEFFECT_LINK : allowed & DROPEFFECT_COPY;
+        if (s.kind == DropSpot::SIDEBAR_INSERT) return AnyFolder(paths_) ? DROPEFFECT_LINK & allowed : DROPEFFECT_NONE;
+        if (s.kind == DropSpot::TAG) return paths_.empty() ? DROPEFFECT_NONE : DROPEFFECT_LINK & allowed;
         return DROPEFFECT_NONE;
     }
 
@@ -123,7 +124,7 @@ public:
         }
         SwitchTo(s.kind == DropSpot::FOLDER ? s.path : L"", keys, pt, allowed);
         if (s.kind == DropSpot::FOLDER && inner_) inner_->DragOver(keys, pt, eff);
-        else *eff = CustomEffect(s) & allowed;
+        else *eff = CustomEffect(s,allowed);
         if (helper_) { POINT p{ pt.x, pt.y }; helper_->DragOver(&p, *eff); }
         return S_OK;
     }
@@ -142,7 +143,7 @@ public:
             SwitchTo(s.path, keys, pt, *eff);
             if (inner_) inner_->Drop(d, keys, pt, eff);
             else *eff = DROPEFFECT_NONE;
-        } else if (DWORD e = CustomEffect(s) & *eff) {
+        } else if (DWORD e = CustomEffect(s,*eff)) {
             DropCustom(s, paths_);
             *eff = e;  // "atalho": quem arrastou não apaga o original
         } else {

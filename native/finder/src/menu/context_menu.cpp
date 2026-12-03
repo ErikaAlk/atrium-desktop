@@ -157,13 +157,14 @@ struct MItem {
     bool sep = false, header = false, disabled = false, checked = false;
     int special = 0;  // 1 = abrir o menu clássico do Windows
     std::vector<MItem> sub;
+    std::function<std::vector<ctxmenu::Item>()> loadSub;
     wchar_t icon = 0;
     std::vector<ctxmenu::Dot> dots;
     HMENU src = nullptr;  // submenu original, relido ao abrir (extensões que completam depois)
 };
 
 // Tem submenu, mesmo que ainda não lido (extensão que preenche depois).
-static bool HasSub(const MItem& m) { return !m.sub.empty() || m.src; }
+static bool HasSub(const MItem& m) { return !m.sub.empty() || m.src || m.loadSub; }
 
 static MItem Sep() { MItem m; m.sep = true; return m; }
 static MItem Header(const std::wstring& s) { MItem m; m.header = true; m.label = s; return m; }
@@ -402,6 +403,9 @@ struct Level {
     float mw = 0, mh = 0;  // tamanho do menu (px), sem a margem
     wuc::Desktop::DesktopWindowTarget target{ nullptr };
     wuc::ContainerVisual root{ nullptr };
+    wuc::SpriteVisual glassVisual{ nullptr };
+    wuc::SpriteVisual baseVisual{ nullptr };
+    winrt::com_ptr<IUnknown> glassChain;
     wuc::CompositionDrawingSurface contentS{ nullptr }, shadowS{ nullptr };
 };
 
@@ -677,15 +681,24 @@ static bool SetupComp(Level& L) {
         geo.Size({ L.mw, L.mh });
         geo.CornerRadius({ R, R });
         card.Clip(g_wc.CreateGeometricClip(geo));
-        auto back = g_wc.CreateSpriteVisual();  // o que está atrás, desfocado (o vidro)
+        auto back = g_wc.CreateSpriteVisual();
+        L.baseVisual = back;
         back.Size({ L.mw, L.mh });
+        const bool dark = g_ses->dark;
+        back.Brush(g_wc.CreateColorBrush(dark ? winrt::Windows::UI::Color{228,42,42,45}
+                                               : winrt::Windows::UI::Color{228,245,245,247}));
+        L.glassVisual = g_wc.CreateSpriteVisual();
+        L.glassVisual.Size(L.root.Size());
         L.contentS = g_wgfx.CreateDrawingSurface({ L.mw, L.mh }, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied);
         auto content = g_wc.CreateSpriteVisual();
         content.Size({ L.mw, L.mh });
         content.Brush(g_wc.CreateSurfaceBrush(L.contentS));
-        card.Children().InsertAtTop(back);
-        card.Children().InsertAtTop(content);
+        back.Offset({ m, m, 0 });
+        back.Clip(g_wc.CreateGeometricClip(geo));
         L.root.Children().InsertAtTop(shadowV);
+        L.root.Children().InsertAtTop(L.glassVisual);
+        L.root.Children().InsertAtTop(back);
+        card.Children().InsertAtTop(content);
         L.root.Children().InsertAtTop(card);
         L.target.Root(L.root);
         return true;
@@ -750,6 +763,27 @@ static void DrawLevel(Session& s, int li);
 
 // Abre um nível. Raiz: no ponteiro. Submenu: ao lado do item pai (parentWin/itemTop em pixels de tela).
 static LARGE_INTEGER g_tShow;  // início do ctxmenu::Show / ShowItems (medição)
+
+static bool MenuMotion() {
+    BOOL enabled = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+    return enabled;
+}
+
+static void Reveal(Level& level, float originX, float originY) {
+    auto ease = g_wc.CreateCubicBezierEasingFunction({.2f, .8f}, {.2f, 1.f});
+    auto opacity = g_wc.CreateScalarKeyFrameAnimation();
+    opacity.InsertKeyFrame(0, .25f);
+    opacity.InsertKeyFrame(1, 1.f, ease);
+    opacity.Duration(std::chrono::milliseconds(150));
+    auto scale = g_wc.CreateVector3KeyFrameAnimation();
+    scale.InsertKeyFrame(0, {.965f, .965f, 1.f});
+    scale.InsertKeyFrame(1, {1.f, 1.f, 1.f}, ease);
+    scale.Duration(std::chrono::milliseconds(180));
+    level.root.CenterPoint({originX, originY, 0});
+    level.root.StartAnimation(L"Opacity", opacity);
+    level.root.StartAnimation(L"Scale", scale);
+}
 
 static void OpenLevel(Session& s, std::vector<MItem>* items, POINT anchor, const RECT* parentWin, int itemTop) {
     Level L; L.items = items;
@@ -818,9 +852,13 @@ static void OpenLevel(Session& s, std::vector<MItem>* items, POINT anchor, const
     if (!L.comp) ApplyEffects(L.hwnd, s.dark);  // antes de mostrar: aplicar depois deixava o menu em branco às vezes
     s.levels.push_back(L);
     if (L.comp) DrawLevel(s, (int)s.levels.size() - 1);  // desenha antes de aparecer
+    if (L.comp && MenuMotion()) {
+        float ox = parentWin ? (x < parentWin->left ? L.mw : 0.f) : std::clamp(float(anchor.x-x), 0.f, L.mw);
+        float oy = std::clamp(float((parentWin ? itemTop : anchor.y)-top), 0.f, L.mh);
+        Reveal(L, m+ox, m+oy);
+    }
     ShowWindow(L.hwnd, SW_SHOWNOACTIVATE);
     if (L.comp) {
-        finder_material::Menu(L.hwnd,L.margin,CARD_R*sc);
         SetTimer(L.hwnd,0xAF32,16,nullptr);
     }
     UpdateWindow(L.hwnd);
@@ -848,9 +886,15 @@ static void CloseLevelsAfter(Session& s, int li) {
     if (li >= 0 && li < (int)s.levels.size()) { s.levels[li].openChild = -1; Invalidate(s.levels[li]); }
 }
 
+static std::vector<MItem> ToMItems(const std::vector<ctxmenu::Item>& in);
+
 static void OpenSub(Session& s, int li, int i) {
     Level& L = s.levels[li];
     MItem& it = (*L.items)[i];
+    if (it.loadSub) {
+        it.sub = ToMItems(it.loadSub());
+        it.loadSub = {};
+    }
     if (it.src && g_active) {  // relê: "Enviar para" pode ter ganhado itens depois da abertura
         auto fresh = Flatten(ReadMenuItems(*g_active, it.src, 1, nullptr));
         if (!fresh.empty()) it.sub = std::move(fresh);
@@ -1231,7 +1275,22 @@ static LRESULT CALLBACK PopupProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m==WM_TIMER && w==0xAF32) {
         if (li>=0) {
             auto& level=s->levels[li];
-            finder_material::Menu(h,level.margin,CARD_R*level.scale);
+            auto chain = finder_material::Menu(h,level.margin,CARD_R*level.scale);
+            if (chain && chain != level.glassChain.get()) {
+                wuc::ICompositionSurface image{nullptr};
+                winrt::check_hresult(g_wc.as<ABI::Windows::UI::Composition::ICompositorInterop>()->CreateCompositionSurfaceForSwapChain(
+                    chain, reinterpret_cast<ABI::Windows::UI::Composition::ICompositionSurface**>(winrt::put_abi(image))));
+                level.glassVisual.Brush(g_wc.CreateSurfaceBrush(image));
+                level.glassChain.copy_from(chain);
+                if (MenuMotion()) {
+                    auto fade = g_wc.CreateScalarKeyFrameAnimation();
+                    fade.InsertKeyFrame(1, 0.f);
+                    fade.Duration(std::chrono::milliseconds(100));
+                    level.baseVisual.StartAnimation(L"Opacity", fade);
+                } else {
+                    level.baseVisual.Opacity(0);
+                }
+            }
         }
         return 0;
     }
@@ -1315,8 +1374,10 @@ static MItem* RunMenu(HWND owner, std::vector<MItem>& items, POINT pt) {
     CancelPending(s);
     Log(L"  menu fechado: %ls", s.result ? (L"escolheu \"" + s.result->label + L"\" id=" + std::to_wstring(s.result->cmd)).c_str()
                                          : (s.done ? L"cancelado (Esc ou clique fora)" : L"perdeu o foco"));
-    if (s.result) Blink(s);
-    if (g_demo || !FadeOutAsync(s)) FadeOut(s);  // a bancada (--demo) ainda espera, para a captura
+    if (MenuMotion()) {
+        if (g_demo && s.result) Blink(s);
+        if (g_demo || !FadeOutAsync(s)) FadeOut(s);
+    }
     CloseLevelsAfter(s, -1);
     g_ses = nullptr;
     return s.result;
@@ -1405,7 +1466,7 @@ void ctxmenu::Warmup(HWND owner, const std::wstring& folder, const std::wstring&
 // O mesmo, numa thread própria: as extensões (DLLs) ficam carregadas no processo sem travar a janela por
 // ~0,4-0,9 s; o primeiro botão direito depois disso já sai em ~70 ms.
 void ctxmenu::WarmupAsync(const std::wstring& folder, const std::wstring& file) {
-    if (Tahoe()) {  // vidro do menu (D3D, D2D, composição): criado aqui, na thread da janela, e não no 1º menu
+    {
         LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
         bool ok = CompReady();
         QueryPerformanceCounter(&b);
@@ -1517,6 +1578,7 @@ static std::vector<MItem> ToMItems(const std::vector<ctxmenu::Item>& in) {
         m.icon = it.icon;
         m.dots = it.dots;
         m.sub = ToMItems(it.sub);
+        m.loadSub = it.loadSub;
         out.push_back(std::move(m));
     }
     return out;

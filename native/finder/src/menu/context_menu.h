@@ -4,6 +4,7 @@
 #pragma once
 #include <windows.h>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,7 @@ struct Item {
     std::vector<Item> sub;
     wchar_t icon = 0;       // ícone à esquerda (glifo da Segoe Fluent Icons), como os símbolos do menu do Tahoe
     std::vector<Dot> dots;  // não vazio: a linha é a fileira de bolinhas (sem texto)
+    std::function<std::vector<Item>()> loadSub;
 };
 int ShowItems(HWND owner, POINT screenPt, const std::vector<Item>& items);
 // O próximo Show ganha estes itens do app (label, id > 0, icon) logo após o primeiro grupo; escolhido um

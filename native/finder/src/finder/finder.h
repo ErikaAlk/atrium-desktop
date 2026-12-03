@@ -133,7 +133,7 @@ HRESULT PasteInto(HWND hwnd, const std::wstring& folder);
 
 // ---- main.cpp: usado pelo alvo de soltar.
 struct DropSpot {
-    enum Kind { NONE, FOLDER, SIDEBAR_INSERT, TAG } kind = NONE;
+    enum Kind { NONE, FOLDER, SIDEBAR_INSERT, TAG, SHELF } kind = NONE;
     std::wstring path;  // FOLDER: pasta que recebe os arquivos
     int index = -1;     // SIDEBAR_INSERT: posição nos favoritos; TAG: etiqueta
     int item = -1;      // item do conteúdo destacado
