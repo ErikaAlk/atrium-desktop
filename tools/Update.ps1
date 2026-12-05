@@ -151,10 +151,11 @@ function Resolve-LegacyHashCatalog([string]$ExplicitPath, [string[]]$DefaultCand
         [StringComparer]::OrdinalIgnoreCase)
 }
 
-function Get-PackageFileOwnership([string]$Rel, [string]$FullPath, $ExpectedHashes) {
+function Get-PackageFileOwnership([string]$Rel, [string]$FullPath, $ExpectedHashes, $NewFiles) {
     if ($null -eq $ExpectedHashes -or !$ExpectedHashes.ContainsKey($Rel)) { return 'Unowned' }
     $actualSha = Get-FileSha256 $FullPath
     if ($ExpectedHashes[$Rel].Contains($actualSha)) { return 'Owned' }
+    if ($NewFiles.ContainsKey($Rel) -and $NewFiles[$Rel].Contains($actualSha)) { return 'Owned' }
     return 'Modified'
 }
 
@@ -358,7 +359,7 @@ try {
             $toBackup.Add($rel); [void]$toBackupSet.Add($rel)
             continue
         }
-        $ownership = Get-PackageFileOwnership $rel $file.FullName $ownedHashes
+        $ownership = Get-PackageFileOwnership $rel $file.FullName $ownedHashes $newFiles
         if ($ownership -eq 'Owned') {
             $toBackup.Add($rel); [void]$toBackupSet.Add($rel)
             if (!$newFiles.ContainsKey($rel)) { $retired.Add($rel) }
